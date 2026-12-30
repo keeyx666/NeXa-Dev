@@ -1,1 +1,113 @@
-package com.nexa.dev; import org.json.JSONArray; import org.json.JSONObject; import java.io.*; import java.net.URL; import java.nio.charset.StandardCharsets; import javax.net.ssl.HttpsURLConnection; final class GatewayJobClient { private static final String BASE="https://api.hainexa.com/v1/chat/jobs"; private volatile HttpsURLConnection active; private volatile boolean cancelled; JSONObject submit(String t,String id,String m,JSONArray a)throws Exception{return request(t,"POST","",new JSONObject().put("id",id).put("model",m).put("messages",a));} JSONObject get(String t,String id)throws Exception{return request(t,"GET","/"+id,null);} JSONObject cancel(String t,String id)throws Exception{return request(t,"POST","/"+id+"/cancel",new JSONObject());} void close(){cancelled=true; HttpsURLConnection c=active; if(c!=null)c.disconnect();} private JSONObject request(String t,String method,String suffix,JSONObject body)throws Exception{if(t==null||t.isEmpty())throw new IOException("Token sesi diperlukan."); HttpsURLConnection c=(HttpsURLConnection)new URL(BASE+suffix).openConnection(); active=c; try{if(cancelled)throw new IOException("Permintaan dihentikan."); c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setRequestMethod(method); c.setRequestProperty("Authorization","Bearer "+t); c.setRequestProperty("Accept","application/json"); c.setRequestProperty("Cache-Control","no-store"); if(body!=null){byte[] b=body.toString().getBytes(StandardCharsets.UTF_8); if(b.length>256*1024)throw new IOException("Konteks chat melewati batas gateway."); c.setDoOutput(true); c.setRequestProperty("Content-Type","application/json; charset=utf-8"); c.setFixedLengthStreamingMode(b.length); try(OutputStream o=c.getOutputStream()){o.write(b);}} int code=c.getResponseCode(); InputStream in=code>=200&&code<300?c.getInputStream():c.getErrorStream(); String text=in==null?"{}":read(in); if(code<200||code>=300)throw new JobHttpException(code,"Gateway job gagal (HTTP "+code+")."); return new JSONObject(text);}finally{active=null;c.disconnect();}} private static String read(InputStream in)throws IOException{try(InputStream s=in;ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[4096];int total=0,n;while((n=s.read(b))!=-1){total+=n;if(total>160000)throw new IOException("Respons job melewati batas ukuran.");o.write(b,0,n);}return o.toString(StandardCharsets.UTF_8.name());}} static final class JobHttpException extends IOException{final int status;JobHttpException(int s,String m){super(m);status=s;}} }
+package com.nexa.dev;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import javax.net.ssl.HttpsURLConnection;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** A single caller owns each client instance; close only detaches local I/O. */
+final class GatewayJobClient {
+    private static final String BASE = "https://api.hainexa.com/v1/chat/jobs";
+    private static final int MAX_RESPONSE = 400_000; // JSON can use six bytes per UTF-16 unit.
+    private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._~+/=-]{1,4096}");
+    private volatile HttpsURLConnection active;
+    private volatile boolean closed;
+
+    static boolean validId(String id) {
+        if (id == null || id.length() != 36) return false;
+        try { return UUID.fromString(id).toString().equals(id); }
+        catch (IllegalArgumentException invalid) { return false; }
+    }
+
+    static boolean validToken(String token) {
+        return token != null && TOKEN.matcher(token).matches();
+    }
+
+    static byte[] submission(String id, String model, JSONArray messages) throws JSONException {
+        byte[] data = new JSONObject().put("id", id).put("model", model).put("messages", messages)
+                .toString().getBytes(StandardCharsets.UTF_8);
+        if (data.length > 256 * 1024) throw new JSONException("Konteks chat melewati batas gateway. Gunakan sesi baru.");
+        return data;
+    }
+
+    JSONObject submit(String token, byte[] body) throws IOException, JSONException {
+        return request(token, "POST", "", body, 202);
+    }
+
+    JSONObject get(String token, String id) throws IOException, JSONException {
+        return request(token, "GET", jobPath(id), null, 200);
+    }
+
+    JSONObject cancel(String token, String id) throws IOException, JSONException {
+        return request(token, "POST", jobPath(id) + "/cancel", new byte[]{'{', '}'}, 200);
+    }
+
+    private static String jobPath(String id) throws IOException {
+        if (!validId(id)) throw new IOException("ID job tidak valid.");
+        return "/" + id;
+    }
+
+    void close() {
+        closed = true;
+        HttpsURLConnection connection = active;
+        if (connection != null) connection.disconnect();
+    }
+
+    private JSONObject request(String token, String method, String path, byte[] body, int expected)
+            throws IOException, JSONException {
+        if (!validToken(token) || closed) throw new IOException("Sesi gateway tidak tersedia.");
+        HttpsURLConnection connection = (HttpsURLConnection) new URL(BASE + path).openConnection();
+        active = connection;
+        try {
+            if (closed) throw new IOException("Pengecekan dihentikan.");
+            connection.setInstanceFollowRedirects(false);
+            connection.setUseCaches(false);
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            connection.setRequestMethod(method);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Cache-Control", "no-store");
+            if (body != null) {
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setFixedLengthStreamingMode(body.length);
+                try (OutputStream output = connection.getOutputStream()) { output.write(body); }
+            }
+            int status = connection.getResponseCode();
+            if (status != expected) throw new JobHttpException(status);
+            String type = connection.getContentType();
+            if (type == null || !"application/json".equalsIgnoreCase(type.split(";", 2)[0].trim())) {
+                throw new IOException("Format respons job tidak valid.");
+            }
+            try (InputStream input = connection.getInputStream()) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[4096];
+                for (int count; (count = input.read(buffer)) != -1;) {
+                    if (output.size() + count > MAX_RESPONSE) throw new IOException("Respons job terlalu besar.");
+                    output.write(buffer, 0, count);
+                }
+                return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
+            }
+        } finally {
+            active = null;
+            connection.disconnect();
+        }
+    }
+
+    static final class JobHttpException extends IOException {
+        final int status;
+        JobHttpException(int status) {
+            super("HTTP " + status);
+            this.status = status;
+        }
+    }
+}

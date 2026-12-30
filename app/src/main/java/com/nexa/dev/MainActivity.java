@@ -2,21 +2,32 @@ package com.nexa.dev;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
-import android.widget.*;
-import org.json.*;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import java.text.DateFormat;
-import java.util.*;
+import java.util.Date;
+import java.util.Random;
 import static com.nexa.dev.Lab.*;
 
+/** Offline Model Lab and local access controls. */
 public final class MainActivity extends Activity {
-    private static final int BG = 0xff101317, PANEL = 0xff1c2229, TEXT = 0xfff3f6f7,
-            MUTED = 0xffb1bcc6, MINT = 0xff79e5c2, WARN = 0xffffbc93;
+    private static final int BG = 0xff101317, SURFACE = 0xff191f26, LINE = 0xff34424a;
+    private static final int TEXT = 0xfff3f6f7, MUTED = 0xffb1bcc6, MINT = 0xff79e5c2, WARN = 0xffffbc93;
     private SharedPreferences prefs;
     private Lab lab;
     private int tab;
@@ -27,210 +38,44 @@ public final class MainActivity extends Activity {
     private final Random random = new Random();
 
     @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        prefs = getSharedPreferences("sandbox", MODE_PRIVATE);
-        lab = new Lab(this::allowed);
-        try { history = new JSONArray(prefs.getString("history", "[]")); }
-        catch (JSONException ex) { damaged = true; history = new JSONArray(); }
-        if (state != null) {
-            tab = state.getInt("tab");
-            task = Task.valueOf(state.getString("task", Task.PERCENT.name()));
-            feedback = state.getString("message", "");
-        }
+        super.onCreate(state); prefs = getSharedPreferences("sandbox", MODE_PRIVATE); lab = new Lab(this::allowed);
+        try { history = new JSONArray(prefs.getString("history", "[]")); } catch (JSONException ex) { damaged = true; history = new JSONArray(); }
+        if (state != null) { tab = Math.max(0, Math.min(2, state.getInt("tab", 0))); try { task = Task.valueOf(state.getString("task", Task.PERCENT.name())); } catch (IllegalArgumentException ignored) { task = Task.PERCENT; } feedback = state.getString("message", ""); }
         render();
     }
-    @Override protected void onSaveInstanceState(Bundle state) {
-        state.putInt("tab", tab);
-        state.putString("task", task.name());
-        state.putString("message", feedback);
-        super.onSaveInstanceState(state);
-    }
-    private boolean allowed(Model m) { return prefs.getBoolean(m.name(), true); }
+
+    @Override protected void onSaveInstanceState(Bundle state) { state.putInt("tab", tab); state.putString("task", task.name()); state.putString("message", feedback); super.onSaveInstanceState(state); }
+    private boolean allowed(Model model) { return prefs.getBoolean(model.name(), true); }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    private LinearLayout box(boolean row) {
-        LinearLayout v = new LinearLayout(this);
-        v.setOrientation(row ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        return v;
-    }
-    private void panel(View view, int color) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius(dp(16));
-        view.setBackground(bg);
-    }
-    private TextView text(LinearLayout parent, String label, int size, int color) {
-        TextView v = new TextView(this);
-        v.setText(label);
-        v.setTextColor(color);
-        v.setTextSize(size);
-        if (size >= 22) v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setPadding(0, dp(8), 0, dp(8));
-        v.setLineSpacing(dp(2), 1f);
-        parent.addView(v, new LinearLayout.LayoutParams(-1, -2));
-        return v;
-    }
-    private void button(LinearLayout p, String label, boolean primary, Runnable action) {
-        Button b = new Button(this);
-        b.setAllCaps(false);
-        b.setText(label);
-        b.setTextSize(16);
-        b.setTextColor(primary ? BG : TEXT);
-        panel(b, primary ? MINT : PANEL);
-        b.setMinHeight(dp(50));
-        b.setMinimumWidth(0);
-        b.setMinWidth(0);
-        b.setPadding(dp(6), dp(10), dp(6), dp(10));
-        b.setOnClickListener(v -> action.run());
-        boolean row = p.getOrientation() == LinearLayout.HORIZONTAL;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(row ? 0 : -1, -2, row ? 1f : 0f);
-        lp.setMargins(dp(3), dp(6), dp(3), dp(6));
-        p.addView(b, lp);
-    }
-    private void show(int page, String message) {
-        tab = page;
-        feedback = message;
-        render();
-    }
+    private LinearLayout layout(boolean row) { LinearLayout v = new LinearLayout(this); v.setOrientation(row ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL); return v; }
+    private GradientDrawable shape(int color, int radius, int stroke) { GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); if (stroke != 0) d.setStroke(dp(1), stroke); return d; }
+    private TextView label(LinearLayout parent, String value, int size, int color) { TextView v = new TextView(this); v.setText(value); v.setTextSize(size); v.setTextColor(color); v.setPadding(0, dp(3), 0, dp(3)); v.setLineSpacing(dp(2), 1f); parent.addView(v, new LinearLayout.LayoutParams(-1, -2)); return v; }
+    private TextView heading(LinearLayout parent, String value, int size) { TextView v = label(parent, value, size, TEXT); v.setTypeface(Typeface.DEFAULT, Typeface.BOLD); if (Build.VERSION.SDK_INT >= 28) v.setAccessibilityHeading(true); return v; }
+    private Button button(LinearLayout parent, String value, boolean primary, Runnable action) { Button b = new Button(this); b.setAllCaps(false); b.setText(value); b.setTextSize(14); b.setTextColor(primary ? BG : TEXT); b.setBackground(shape(primary ? MINT : SURFACE, 12, primary ? 0 : LINE)); b.setMinHeight(dp(48)); b.setMinimumWidth(0); b.setMinWidth(0); b.setPadding(dp(12), dp(8), dp(12), dp(8)); b.setOnClickListener(v -> action.run()); LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(5), 0, dp(5)); parent.addView(b, lp); return b; }
+
     private void render() {
-        LinearLayout root = box(false);
-        root.setBackgroundColor(BG);
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets;
-        });
-        TextView title = text(root, "NeXa Dev   /   SANDBOX", 14, MINT);
-        title.setPadding(dp(20), dp(16), dp(20), dp(8));
-        ScrollView scroll = new ScrollView(this);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
-        LinearLayout body = box(false);
-        body.setPadding(dp(20), dp(8), dp(20), dp(24));
-        scroll.addView(body);
-        String[] pages = {"Model Lab", "Riwayat", "Kontrol"};
-        TextView heading = text(body, pages[tab], 30, TEXT);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            heading.setAccessibilityHeading(true);
-        }
-        if (!feedback.isEmpty()) text(body, feedback, 15, WARN).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        if (damaged) text(body, "Riwayat tidak terbaca. Penulisan hasil dihentikan agar data lama tidak tertimpa.", 16, WARN);
-        if (tab == 0) renderLab(body);
-        else if (tab == 1) renderHistory(body);
-        else renderControls(body);
-        LinearLayout nav = box(true);
-        nav.setPadding(dp(8), dp(4), dp(8), dp(8));
-        for (int i = 0; i < pages.length; i++) {
-            final int page = i;
-            button(nav, pages[i], tab == i, () -> show(page, ""));
-        }
-        root.addView(nav);
-        setContentView(root);
+        LinearLayout root = layout(false); root.setBackgroundColor(BG); root.setOnApplyWindowInsetsListener((v, insets) -> { v.setPadding(insets.getSystemWindowInsetLeft() + dp(18), insets.getSystemWindowInsetTop() + dp(8), insets.getSystemWindowInsetRight() + dp(18), insets.getSystemWindowInsetBottom() + dp(8)); return insets; });
+        LinearLayout top = layout(true); top.setGravity(Gravity.CENTER_VERTICAL); root.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        heading(top, "NeXa Dev   /   SANDBOX", 18); Button owner = new Button(this); owner.setAllCaps(false); owner.setText("Owner Console"); owner.setTextColor(TEXT); owner.setTextSize(12); owner.setBackground(shape(SURFACE, 12, LINE)); owner.setOnClickListener(v -> startActivity(new Intent(this, OwnerActivity.class))); LinearLayout.LayoutParams ownerLp = new LinearLayout.LayoutParams(-2, -2); ownerLp.gravity = Gravity.CENTER_VERTICAL; top.addView(owner, ownerLp);
+        ScrollView scroll = new ScrollView(this); scroll.setClipToPadding(false); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); LinearLayout body = layout(false); body.setPadding(0, dp(10), 0, dp(20)); scroll.addView(body);
+        String[] pages = {"Model Lab", "Riwayat", "Kontrol"}; heading(body, pages[tab], 30); label(body, tab == 0 ? "Bandingkan dua fixture offline tanpa koneksi produksi." : tab == 1 ? "Hasil lokal yang dapat diperiksa ulang." : "Kebijakan lokal untuk simulasi Model Lab.", 15, MUTED);
+        if (!feedback.isEmpty()) { TextView note = label(body, feedback, 14, WARN); note.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); }
+        if (damaged) label(body, "Riwayat tidak terbaca. Penulisan hasil dihentikan agar data lama tidak tertimpa.", 15, WARN);
+        if (tab == 0) renderLab(body); else if (tab == 1) renderHistory(body); else renderControls(body);
+        LinearLayout nav = layout(true); root.addView(nav, new LinearLayout.LayoutParams(-1, -2)); for (int i = 0; i < pages.length; i++) { final int target = i; Button item = button(nav, pages[i], tab == i, () -> show(target, "")); item.setTextSize(12); item.setPadding(dp(5), dp(4), dp(5), dp(4)); item.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1)); }
+        setContentView(root); root.requestApplyInsets();
     }
+
+    private void show(int page, String message) { tab = page; feedback = message; render(); }
     private void renderLab(LinearLayout body) {
-        text(body, "Simulasi offline. Jawaban contoh sudah disiapkan, bukan keluaran AI langsung.", 15, MUTED);
-        if (damaged) return;
-        JSONObject last = history.optJSONObject(history.length() - 1);
-        if (last != null && !last.has("vote")) {
-            text(body, last.optString("prompt"), 19, TEXT);
-            boolean wide = getResources().getConfiguration().screenWidthDp >= 640 && getResources().getConfiguration().fontScale <= 1.3f;
-            LinearLayout answers = box(wide);
-            body.addView(answers, new LinearLayout.LayoutParams(-1, -2));
-            for (String key : new String[]{"A", "B"}) {
-                LinearLayout column = box(false);
-                panel(column, PANEL);
-                column.setPadding(dp(16), dp(8), dp(16), dp(12));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(wide ? 0 : -1, -2, wide ? 1f : 0f);
-                lp.setMargins(dp(3), dp(6), dp(3), dp(6));
-                answers.addView(column, lp);
-                text(column, "Jawaban " + key, 15, MINT);
-                text(column, last.optString(key), 17, TEXT).setTextIsSelectable(true);
-            }
-            text(body, "Pilih jawaban terbaik untuk membuka identitas model dan acuan penilaian.", 15, MUTED);
-            LinearLayout vote = box(true);
-            body.addView(vote);
-            for (String key : new String[]{"A", "Seri", "B"}) button(vote, key, false, () -> finishRun(key));
-            button(body, "Lewati penilaian", false, () -> finishRun("Dilewati"));
-            return;
-        }
-        text(body, "Pilih skenario uji", 18, TEXT);
-        RadioGroup choices = new RadioGroup(this);
-        body.addView(choices);
-        for (Task item : Task.values()) {
-            RadioButton option = new RadioButton(this);
-            option.setId(View.generateViewId());
-            option.setText(item.prompt);
-            option.setTextColor(TEXT);
-            option.setTextSize(16);
-            option.setMinHeight(dp(52));
-            option.setPadding(dp(8), dp(10), 0, dp(10));
-            choices.addView(option);
-            option.setChecked(item == task);
-            option.setOnCheckedChangeListener((v, checked) -> { if (checked) task = item; });
-        }
-        if (!allowed(Model.ATLAS) || !allowed(Model.ORBIT)) {
-            text(body, "Perbandingan membutuhkan dua model aktif.", 16, WARN);
-            button(body, "Buka Kontrol", true, () -> show(2, ""));
-        } else button(body, "Bandingkan dua jawaban", true, () -> startRun(task));
+        if (damaged) return; JSONObject last = history.optJSONObject(history.length() - 1);
+        if (last != null && !last.has("vote")) { label(body, "Selesaikan penilaian yang tertunda", 18, TEXT); label(body, last.optString("prompt"), 17, TEXT); for (String key : new String[]{"A", "B"}) { LinearLayout card = layout(false); card.setPadding(dp(14), dp(8), dp(14), dp(10)); card.setBackground(shape(SURFACE, 15, LINE)); body.addView(card, new LinearLayout.LayoutParams(-1, -2)); label(card, "Jawaban " + key, 13, MINT); label(card, last.optString(key), 16, TEXT).setTextIsSelectable(true); } label(body, "Pilih jawaban terbaik untuk membuka identitas model.", 15, MUTED); LinearLayout votes = layout(true); body.addView(votes); for (String key : new String[]{"A", "Seri", "B"}) { Button v = button(votes, key, false, () -> finishRun(key)); v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1)); } button(body, "Lewati penilaian", false, () -> finishRun("Dilewati")); return; }
+        label(body, "Pilih skenario uji", 18, TEXT); RadioGroup choices = new RadioGroup(this); body.addView(choices); for (Task item : Task.values()) { RadioButton option = new RadioButton(this); option.setId(View.generateViewId()); option.setText(item.prompt); option.setTextColor(TEXT); option.setTextSize(16); option.setMinHeight(dp(54)); option.setPadding(dp(8), dp(10), 0, dp(10)); choices.addView(option); option.setChecked(item == task); option.setOnCheckedChangeListener((v, checked) -> { if (checked) task = item; }); }
+        if (!allowed(Model.ATLAS) || !allowed(Model.ORBIT)) { label(body, "Perbandingan membutuhkan dua model aktif.", 15, WARN); button(body, "Buka Kontrol", true, () -> show(2, "")); } else button(body, "Bandingkan dua jawaban", true, () -> startRun(task));
     }
-    private void startRun(Task selected) {
-        if (damaged) return;
-        try {
-            Comparison result = lab.compare(selected, random.nextBoolean());
-            JSONObject record = new JSONObject().put("task", selected.name()).put("time", System.currentTimeMillis())
-                    .put("prompt", selected.prompt).put("rubric", selected.rubric)
-                    .put("A", result.a).put("B", result.b).put("modelA", result.first.name()).put("modelB", result.second.name());
-            history.put(record);
-            if (history.length() > 50) history.remove(0);
-            task = selected;
-            persist(0);
-        } catch (SecurityException denied) { show(2, denied.getMessage()); }
-        catch (JSONException bad) { show(0, "Gagal membuat hasil. Coba lagi."); }
-    }
-    private void finishRun(String vote) {
-        try {
-            history.getJSONObject(history.length() - 1).put("vote", vote);
-            persist(1);
-        } catch (JSONException bad) { show(0, "Hasil tidak ditemukan."); }
-    }
-    private void persist(int page) {
-        prefs.edit().putString("history", history.toString()).apply();
-        show(page, "");
-    }
-    private void renderHistory(LinearLayout body) {
-        if (history.length() == 0) {
-            text(body, "Belum ada perbandingan. Jalankan satu skenario di Model Lab.", 16, MUTED);
-            button(body, "Buka Lab", true, () -> show(0, ""));
-            return;
-        }
-        text(body, "Tersimpan di perangkat ini • maksimal 50 hasil terbaru", 14, MUTED);
-        for (int i = history.length() - 1; i >= 0; i--) {
-            JSONObject r = history.optJSONObject(i);
-            if (r == null) continue;
-            text(body, DateFormat.getDateTimeInstance().format(new Date(r.optLong("time"))), 14, MINT);
-            text(body, r.optString("prompt"), 17, TEXT);
-            if (!r.has("vote")) {
-                button(body, "Lanjut menilai", true, () -> show(0, ""));
-                continue;
-            }
-            text(body, "Pilihan: " + r.optString("vote") + "   ·   A: " + r.optString("modelA") + "   B: " + r.optString("modelB"), 15, MUTED);
-            button(body, "Periksa hasil", false, () -> new AlertDialog.Builder(this).setTitle("Detail simulasi")
-                .setMessage("A · " + r.optString("modelA") + "\n" + r.optString("A") + "\n\nB · " + r.optString("modelB") + "\n" + r.optString("B") + "\n\nAcuan\n" + r.optString("rubric"))
-                .setPositiveButton("Tutup", null).show());
-            boolean pending = !history.optJSONObject(history.length() - 1).has("vote");
-            if (!pending) button(body, "Uji ulang", false, () -> startRun(Task.valueOf(r.optString("task"))));
-        }
-    }
-    private void renderControls(LinearLayout body) {
-        text(body, "Perubahan hanya berlaku untuk simulasi di perangkat ini. Tidak ada koneksi produksi.", 16, MUTED);
-        for (Model model : Model.values()) {
-            boolean on = allowed(model);
-            text(body, model.name() + "  ·  " + (on ? "Aktif" : "Nonaktif"), 18, TEXT);
-            button(body, (on ? "Nonaktifkan " : "Aktifkan ") + model.name(), false, () ->
-                new AlertDialog.Builder(this).setTitle("Konfirmasi perubahan lokal")
-                .setMessage(model.name() + (on ? " tidak bisa digunakan untuk uji baru. Riwayat tetap tersedia." : " bisa digunakan kembali di Lab."))
-                .setNegativeButton("Batal", null).setPositiveButton("Terapkan", (dialog, which) -> {
-                    prefs.edit().putBoolean(model.name(), !on).apply();
-                    show(2, "Pengaturan sandbox diperbarui.");
-                }).show());
-        }
-    }
+    private void startRun(Task selected) { if (damaged) return; try { Comparison result = lab.compare(selected, random.nextBoolean()); JSONObject record = new JSONObject().put("task", selected.name()).put("time", System.currentTimeMillis()).put("prompt", selected.prompt).put("rubric", selected.rubric).put("A", result.a).put("B", result.b).put("modelA", result.first.name()).put("modelB", result.second.name()); history.put(record); if (history.length() > 50) history.remove(0); task = selected; persist(0); } catch (SecurityException denied) { show(2, denied.getMessage()); } catch (JSONException bad) { show(0, "Gagal membuat hasil. Coba lagi."); } }
+    private void finishRun(String vote) { try { history.getJSONObject(history.length() - 1).put("vote", vote); persist(1); } catch (JSONException bad) { show(0, "Hasil tidak ditemukan."); } }
+    private void persist(int target) { prefs.edit().putString("history", history.toString()).apply(); show(target, ""); }
+    private void renderHistory(LinearLayout body) { if (history.length() == 0) { label(body, "Belum ada perbandingan. Jalankan satu skenario di Model Lab.", 16, MUTED); button(body, "Buka Lab", true, () -> show(0, "")); return; } label(body, "Tersimpan di perangkat ini · maksimal 50 hasil terbaru", 14, MUTED); for (int i = history.length() - 1; i >= 0; i--) { JSONObject r = history.optJSONObject(i); if (r == null) continue; label(body, DateFormat.getDateTimeInstance().format(new Date(r.optLong("time"))), 13, MINT); label(body, r.optString("prompt"), 17, TEXT); if (!r.has("vote")) { button(body, "Lanjut menilai", true, () -> show(0, "")); continue; } label(body, "Pilihan: " + r.optString("vote") + " · A: " + r.optString("modelA") + " · B: " + r.optString("modelB"), 15, MUTED); button(body, "Periksa hasil", false, () -> new AlertDialog.Builder(this).setTitle("Detail simulasi").setMessage("A · " + r.optString("modelA") + "\n" + r.optString("A") + "\n\nB · " + r.optString("modelB") + "\n" + r.optString("B") + "\n\nAcuan\n" + r.optString("rubric")).setPositiveButton("Tutup", null).show()); button(body, "Uji ulang", false, () -> { try { startRun(Task.valueOf(r.optString("task"))); } catch (IllegalArgumentException ignored) { show(0, "Skenario lama tidak tersedia."); } }); } }
+    private void renderControls(LinearLayout body) { label(body, "Perubahan hanya berlaku untuk simulasi di perangkat ini. Tidak ada koneksi produksi.", 16, MUTED); for (Model model : Model.values()) { boolean on = allowed(model); LinearLayout card = layout(false); card.setPadding(dp(14), dp(8), dp(14), dp(8)); card.setBackground(shape(SURFACE, 15, LINE)); body.addView(card, new LinearLayout.LayoutParams(-1, -2)); label(card, model.name() + "  ·  " + (on ? "Aktif" : "Nonaktif"), 18, TEXT); button(card, (on ? "Nonaktifkan " : "Aktifkan ") + model.name(), false, () -> new AlertDialog.Builder(this).setTitle("Konfirmasi perubahan lokal").setMessage(model.name() + (on ? " tidak bisa digunakan untuk uji baru. Riwayat tetap tersedia." : " bisa digunakan kembali di Lab.")).setNegativeButton("Batal", null).setPositiveButton("Terapkan", (dialog, which) -> { prefs.edit().putBoolean(model.name(), !on).apply(); show(2, "Pengaturan sandbox diperbarui."); }).show()); } }
 }

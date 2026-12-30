@@ -30,7 +30,7 @@ def bounds(node):
     return tuple(map(int, re.findall(r'\d+', node.get('bounds', ''))))
 
 
-def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=False, list_item=False):
+def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=False, list_item=False, focused=False):
     visible = []
     last_error = None
     deadline = time.monotonic() + 45
@@ -53,6 +53,8 @@ def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=Fals
                 if clazz is not None and node.get('class') != clazz:
                     continue
                 if clickable and (node.get('clickable') != 'true' or node.get('enabled') != 'true'):
+                    continue
+                if focused and node.get('focused') != 'true':
                     continue
                 region = bounds(node)
                 if len(region) == 4 and region[2] > region[0] and region[3] > region[1]:
@@ -78,9 +80,16 @@ def tap(label=None, *, clickable=True, **kwargs):
 
 
 def type_message(message):
-    tap(clazz='android.widget.EditText')
-    adb('shell', 'input', 'text', message.replace(' ', '%s'))
-    expect(message, clazz='android.widget.EditText')
+    field = 'android.widget.EditText'
+    tap(clazz=field)
+    expect(clazz=field, focused=True)
+    # Wait for focus and IME layout before injecting normal key events. This avoids
+    # moving the cursor during the first characters of `adb shell input text`.
+    adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
+    assert re.fullmatch(r'[a-z ]+', message), 'Only ASCII letter fixtures are supported here'
+    keys = ['KEYCODE_SPACE' if char == ' ' else 'KEYCODE_' + char.upper() for char in message]
+    adb('shell', 'input', 'keyevent', *keys)
+    expect(message, clazz=field, focused=True)
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
 
 

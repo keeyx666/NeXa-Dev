@@ -12,6 +12,10 @@ class Conflict(ValueError):
     """A request ID was reused with different input."""
 
 
+class ProviderUnavailable(Exception):
+    """Raised by the configured provider adapter when live inference is unavailable."""
+
+
 class Jobs:
     def __init__(self, path, *, clock=time.time):
         self.path = path
@@ -118,10 +122,14 @@ class Jobs:
             if not allows(job['subject'], job['model']):
                 error = 'model_not_allowed'
             else:
-                output = generate(job['model'], json.loads(job['request']))
-                if not isinstance(output, str) or not output.strip() or len(output.encode('utf-16-le')) > 128000:
-                    raise ValueError('Invalid model output')
-                result, error = output, None
+                try:
+                    output = generate(job['model'], json.loads(job['request']))
+                except ProviderUnavailable:
+                    error = 'provider_unavailable'
+                else:
+                    if not isinstance(output, str) or not output.strip() or len(output.encode('utf-16-le')) > 128000:
+                        raise ValueError('Invalid model output')
+                    result, error = output, None
         except Exception:
             error = 'generation_failed'
         with self.transaction() as db:

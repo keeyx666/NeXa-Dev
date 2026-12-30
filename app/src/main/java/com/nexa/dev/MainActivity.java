@@ -5,8 +5,8 @@ import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import org.json.*;
@@ -107,7 +107,10 @@ public final class MainActivity extends Activity {
         body.setPadding(dp(20), dp(8), dp(20), dp(24));
         scroll.addView(body);
         String[] pages = {"Model Lab", "Riwayat", "Kontrol"};
-        text(body, pages[tab], 30, TEXT).setAccessibilityHeading(true);
+        TextView heading = text(body, pages[tab], 30, TEXT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            heading.setAccessibilityHeading(true);
+        }
         if (!feedback.isEmpty()) text(body, feedback, 15, WARN).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if (damaged) text(body, "Riwayat tidak terbaca. Penulisan hasil dihentikan agar data lama tidak tertimpa.", 16, WARN);
         if (tab == 0) renderLab(body);

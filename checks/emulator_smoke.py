@@ -20,7 +20,6 @@ def adb(*args, timeout=45, binary=False):
 
 
 def snapshot():
-    # Remove the previous dump: UI Automator can report a failure without a nonzero exit code.
     adb('shell', 'rm', '-f', REMOTE_XML)
     adb('shell', 'uiautomator', 'dump', REMOTE_XML, timeout=16)
     return ET.fromstring(adb('exec-out', 'cat', REMOTE_XML, binary=True))
@@ -28,6 +27,12 @@ def snapshot():
 
 def bounds(node):
     return tuple(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+
+
+def matches(value, wanted, prefix):
+    value = value.casefold()
+    wanted = wanted.casefold()
+    return value.startswith(wanted) if prefix else value == wanted
 
 
 def expect(label, *, clickable=False, scroll=False, prefix=False):
@@ -41,8 +46,7 @@ def expect(label, *, clickable=False, scroll=False, prefix=False):
             visible = [n.get('text', '') for n in nodes if n.get('text')]
             for node in nodes:
                 value = node.get('text', '')
-                matches = value.startswith(label) if prefix else value == label
-                if (node.get('package') == APP and matches and
+                if (node.get('package') == APP and matches(value, label, prefix) and
                         (not clickable or (node.get('clickable') == 'true' and node.get('enabled') == 'true'))):
                     return node
             if scroll and swipes < 4:

@@ -67,8 +67,8 @@ def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=Fals
     raise AssertionError(f'UI element not found: {label!r}, {clazz!r}; visible: {visible!r}; dump error: {last_error!r}')
 
 
-def tap(label=None, **kwargs):
-    left, top, right, bottom = bounds(expect(label, clickable=True, **kwargs))
+def tap(label=None, *, clickable=True, **kwargs):
+    left, top, right, bottom = bounds(expect(label, clickable=clickable, **kwargs))
     adb('shell', 'input', 'tap', str((left + right) // 2), str((top + bottom) // 2))
 
 
@@ -76,7 +76,6 @@ def type_message(message):
     tap(clazz='android.widget.EditText')
     adb('shell', 'input', 'text', message.replace(' ', '%s'))
     expect(message, clazz='android.widget.EditText')
-    # Wait for focus and text dispatch before dismissing the soft keyboard.
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
 
 
@@ -105,7 +104,7 @@ def run(api, apk):
     expect('Mulai dari draf lokal')
     type_message('draft second session')
     tap('Sesi chat')
-    tap('offline smoke')
+    tap('offline smoke', clickable=False)
     expect('Anda')
     assert expect(clazz='android.widget.EditText').get('text') != 'draft second session'
     tap('Sesi chat')

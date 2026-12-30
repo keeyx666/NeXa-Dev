@@ -1,7 +1,7 @@
 name: NeXa Dev emulator smoke
 on:
   push:
-    branches: [main]
+    branches: [main, mega-batch/nexa-dev-rebuild]
   workflow_dispatch:
 permissions:
   contents: read

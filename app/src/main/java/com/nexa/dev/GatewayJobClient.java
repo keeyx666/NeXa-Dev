@@ -4,21 +4,22 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /** A single caller owns each client instance; close only detaches local I/O. */
 final class GatewayJobClient {
-    private static final String BASE = "https://api.hainexa.com/v1/chat/jobs";
+    // Only the separately packaged CI fixture has a loopback origin. Normal builds use HTTPS.
+    private static final String BASE = BuildConfig.JOB_ORIGIN + "/v1/chat/jobs";
     private static final int MAX_RESPONSE = 400_000; // JSON can use six bytes per UTF-16 unit.
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9._~+/=-]{1,4096}");
-    private volatile HttpsURLConnection active;
+    private volatile HttpURLConnection active;
     private volatile boolean closed;
 
     static boolean validId(String id) {
@@ -57,14 +58,14 @@ final class GatewayJobClient {
 
     void close() {
         closed = true;
-        HttpsURLConnection connection = active;
+        HttpURLConnection connection = active;
         if (connection != null) connection.disconnect();
     }
 
     private JSONObject request(String token, String method, String path, byte[] body, int expected)
             throws IOException, JSONException {
         if (!validToken(token) || closed) throw new IOException("Sesi gateway tidak tersedia.");
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(BASE + path).openConnection();
+        HttpURLConnection connection = (HttpURLConnection) new URL(BASE + path).openConnection();
         active = connection;
         try {
             if (closed) throw new IOException("Pengecekan dihentikan.");

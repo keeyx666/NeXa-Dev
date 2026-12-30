@@ -1,0 +1,19 @@
+name: NeXa Dev durable job checks
+on:
+  push:
+    branches: [mega-batch/nexa-dev-rebuild]
+permissions:
+  contents: read
+jobs:
+  jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test persistent jobs without network or provider credentials
+        run: python -m unittest discover -s checks -p test_gateway_jobs.py -v

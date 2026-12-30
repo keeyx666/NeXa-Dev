@@ -1,0 +1,135 @@
+"""Persistent job core for an authenticated gateway; no HTTP or provider credentials here."""
+
+from contextlib import closing, contextmanager
+from hashlib import sha256
+import json
+import sqlite3
+import time
+from uuid import UUID, uuid4
+
+
+class Conflict(ValueError):
+    """A request ID was reused with different input."""
+
+
+class Jobs:
+    def __init__(self, path, *, clock=time.time):
+        self.path = path
+        self.clock = clock
+        with closing(self.connect()) as db:
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute('''CREATE TABLE IF NOT EXISTS jobs (
+                subject TEXT NOT NULL, id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+                model TEXT NOT NULL, request TEXT, status TEXT NOT NULL,
+                result TEXT, error TEXT, claim TEXT, deadline REAL,
+                created REAL NOT NULL, updated REAL NOT NULL,
+                PRIMARY KEY(subject, id),
+                CHECK(status IN ('queued','running','succeeded','failed','cancelled'))
+            )''')
+            db.execute('CREATE INDEX IF NOT EXISTS jobs_queue ON jobs(status, created)')
+
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=5)
+        db.row_factory = sqlite3.Row
+        return db
+
+    @contextmanager
+    def transaction(self):
+        with closing(self.connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            yield db
+
+    @staticmethod
+    def identity(subject, job_id):
+        if not isinstance(subject, str) or not subject.strip() or len(subject) > 256:
+            raise ValueError('Verified account subject required')
+        if not isinstance(job_id, str) or str(UUID(job_id)) != job_id:
+            raise ValueError('Canonical request UUID required')
+        return subject, job_id
+
+    @staticmethod
+    def view(db, key):
+        row = db.execute('''SELECT id, status, result, error FROM jobs
+                           WHERE subject=? AND id=?''', key).fetchone()
+        return dict(row) if row is not None else None
+
+    def create(self, subject, job_id, model, messages, *, allows):
+        key = self.identity(subject, job_id)
+        if not isinstance(model, str) or not model.strip() or len(model) > 160:
+            raise ValueError('Invalid model ID')
+        if not isinstance(messages, list) or not 1 <= len(messages) <= 200:
+            raise ValueError('Invalid messages')
+        for item in messages:
+            if (not isinstance(item, dict) or set(item) != {'role', 'content'}
+                    or item['role'] not in ('user', 'assistant')
+                    or not isinstance(item['content'], str) or len(item['content']) > 64000):
+                raise ValueError('Invalid message')
+        if messages[-1]['role'] != 'user' or not messages[-1]['content'].strip():
+            raise ValueError('Expected a nonempty final user message')
+        encoded = json.dumps(messages, sort_keys=True, separators=(',', ':'))
+        if len(encoded) > 256000:
+            raise ValueError('Request exceeds size limit')
+        fingerprint = sha256(json.dumps([model, encoded]).encode('ascii')).hexdigest()
+        with self.transaction() as db:
+            existing = db.execute('SELECT fingerprint FROM jobs WHERE subject=? AND id=?', key).fetchone()
+            if existing is not None:
+                if existing['fingerprint'] != fingerprint:
+                    raise Conflict('Request ID already used')
+            else:
+                if not allows(subject, model):
+                    raise PermissionError('Model not allowed')
+                now = self.clock()
+                db.execute('''INSERT INTO jobs(subject,id,fingerprint,model,request,status,created,updated)
+                              VALUES(?,?,?,?,?,'queued',?,?)''', (*key, fingerprint, model, encoded, now, now))
+            return self.view(db, key)
+
+    def get(self, subject, job_id):
+        key = self.identity(subject, job_id)
+        with closing(self.connect()) as db:
+            return self.view(db, key)
+
+    def cancel(self, subject, job_id):
+        key = self.identity(subject, job_id)
+        with self.transaction() as db:
+            db.execute('''UPDATE jobs SET status='cancelled', request=NULL, claim=NULL,
+                          deadline=NULL, updated=? WHERE subject=? AND id=?
+                          AND status IN ('queued','running')''', (self.clock(), *key))
+            return self.view(db, key)
+
+    def run_one(self, generate, *, allows, lease_seconds=120):
+        if not 1 <= lease_seconds <= 3600:
+            raise ValueError('Invalid lease duration')
+        with self.transaction() as db:
+            now = self.clock()
+            db.execute('''UPDATE jobs SET status='failed', error='worker_interrupted',
+                          request=NULL, claim=NULL, deadline=NULL, updated=?
+                          WHERE status='running' AND deadline <= ?''', (now, now))
+            job = db.execute('''SELECT subject,id,model,request FROM jobs WHERE status='queued'
+                                ORDER BY created,subject,id LIMIT 1''').fetchone()
+            if job is None:
+                return False
+            key = job['subject'], job['id']
+            claim = str(uuid4())
+            deadline = now + lease_seconds
+            db.execute('''UPDATE jobs SET status='running', claim=?, deadline=?, updated=?
+                          WHERE subject=? AND id=?''', (claim, deadline, now, *key))
+        result = None
+        try:
+            if not allows(job['subject'], job['model']):
+                error = 'model_not_allowed'
+            else:
+                output = generate(job['model'], json.loads(job['request']))
+                if not isinstance(output, str) or not output.strip() or len(output.encode('utf-16-le')) > 128000:
+                    raise ValueError('Invalid model output')
+                result, error = output, None
+        except Exception:
+            error = 'generation_failed'
+        with self.transaction() as db:
+            now = self.clock()
+            if now >= deadline:
+                error, result = 'worker_interrupted', None
+            db.execute('''UPDATE jobs SET status=?, result=?, error=?, request=NULL,
+                          claim=NULL, deadline=NULL, updated=? WHERE subject=? AND id=?
+                          AND status='running' AND claim=?''',
+                       ('succeeded' if error is None else 'failed', result, error, now, *key, claim))
+        return True

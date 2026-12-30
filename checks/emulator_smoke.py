@@ -30,16 +30,21 @@ def bounds(node):
     return tuple(map(int, re.findall(r'\d+', node.get('bounds', ''))))
 
 
-def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=False):
+def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=False, list_item=False):
     visible = []
     last_error = None
     deadline = time.monotonic() + 45
     swipes = 0
     while time.monotonic() < deadline:
         try:
-            nodes = [n for n in snapshot().iter('node') if n.get('package') == APP]
+            root = snapshot()
+            nodes = [n for n in root.iter('node') if n.get('package') == APP]
             visible = [n.get('text', '') for n in nodes if n.get('text')]
-            for node in nodes:
+            candidates = nodes
+            if list_item:
+                candidates = [child for n in nodes if n.get('class') == 'android.widget.ListView'
+                              for child in n.iter('node') if child.get('package') == APP]
+            for node in candidates:
                 value = node.get('text', '').casefold()
                 if label is not None:
                     wanted = label.casefold()
@@ -100,16 +105,20 @@ def run(api, apk):
     expect('Pesan disimpan offline.', prefix=True)
     expect('offline smoke')
     tap('Sesi chat')
-    tap('Chat baru')
+    tap('Chat baru', clazz='android.widget.Button')
     expect('Mulai dari draf lokal')
     type_message('draft second session')
     tap('Sesi chat')
-    tap('offline smoke', clickable=False)
+    tap('offline smoke', clickable=False, list_item=True)
     expect('Anda')
     assert expect(clazz='android.widget.EditText').get('text') != 'draft second session'
     tap('Sesi chat')
-    tap('Chat baru')
+    tap('Chat baru', clickable=False, list_item=True)
     expect('draft second session', clazz='android.widget.EditText')
+    adb('shell', 'am', 'force-stop', APP)
+    launch()
+    expect('draft second session', clazz='android.widget.EditText')
+    print(f'API {api}: independent drafts and force-stop recovery passed', flush=True)
     tap('Model Lab')
     expect(LAB_HEADER)
     tap(CODE_PROMPT, scroll=True)

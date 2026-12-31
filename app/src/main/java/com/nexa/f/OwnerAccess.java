@@ -1,5 +1,6 @@
 package com.nexa.f;
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Context;
@@ -50,6 +51,7 @@ final class OwnerAccess {
         promptBiometric(onUnlocked);
     }
 
+    @TargetApi(Build.VERSION_CODES.R)
     private void promptBiometric(Runnable onUnlocked) {
         KeyguardManager guard = (KeyguardManager) activity.getSystemService(Context.KEYGUARD_SERVICE);
         if (guard == null || !guard.isDeviceSecure()) {

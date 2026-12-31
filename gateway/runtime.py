@@ -6,15 +6,18 @@ from .dev_access import DevGateway
 from .jobs import Jobs
 from .operations import with_health
 from .session import SessionVerifier
+from .worker_health import WorkerHeartbeat
 from .xemarux import Xemarux
 
 
 class GatewayRuntime:
-    def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None, public_enabled=False):
+    def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
+                 public_enabled=False, worker_required=False, worker_max_age=180):
         self.owner_subject = owner_subject
         self.verifier = verifier
         self.provider = provider
         self.jobs = jobs
+        self.worker_heartbeat = WorkerHeartbeat(jobs)
         self.public_enabled = public_enabled
         self.public_policy = None
         if public_enabled and policy_models is None:
@@ -35,7 +38,8 @@ class GatewayRuntime:
             from .public_access import with_public_jobs
             app = with_public_jobs(app, jobs=jobs, verifier=verifier, store=self.public_policy,
                                    active_models=provider.active_models, owner_subject=owner_subject)
-        self.application = with_health(app, jobs.path)
+        self.application = with_health(app, jobs.path, worker_required=worker_required,
+                                       worker_max_age=worker_max_age)
 
     def _authenticate_owner(self, token):
         subject = self.verifier.authenticate_owner(token)
@@ -82,10 +86,14 @@ def create_runtime(environ=None):
         raise RuntimeError('NEXA_APPROVED_MODELS is required')
     flag = environ.get('NEXA_OWNER_POLICY', '0')
     public = environ.get('NEXA_PUBLIC_API', '0')
+    worker = environ.get('NEXA_WORKER_REQUIRED', '0')
     if flag not in ('0', '1'):
         raise RuntimeError('NEXA_OWNER_POLICY must be 0 or 1')
     if public not in ('0', '1') or (public == '1' and flag != '1'):
         raise RuntimeError('NEXA_PUBLIC_API requires 0/1 and enabled NEXA_OWNER_POLICY')
+    if worker not in ('0', '1'):
+        raise RuntimeError('NEXA_WORKER_REQUIRED must be 0 or 1')
+    worker_max_age = _optional_int(environ, 'NEXA_WORKER_MAX_AGE', 180, 30, 600)
     provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
     database = _required(environ, 'NEXA_JOBS_DB')
     if not os.path.isabs(database):
@@ -94,7 +102,8 @@ def create_runtime(environ=None):
     return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,
                           jobs=Jobs(database, max_active=max_active),
                           policy_models=models if flag == '1' else None,
-                          public_enabled=public == '1')
+                          public_enabled=public == '1', worker_required=worker == '1',
+                          worker_max_age=worker_max_age)
 
 
 def create_application():

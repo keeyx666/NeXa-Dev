@@ -7,6 +7,8 @@ import sqlite3
 from tempfile import mkstemp
 from time import monotonic
 
+from .worker_health import worker_is_fresh
+
 
 @contextmanager
 def _existing(path, timeout):
@@ -20,8 +22,11 @@ def _probe(db):
     db.execute('SELECT status FROM jobs LIMIT 1').fetchone()
 
 
-def with_health(application, database):
-    """Liveness is process-only; readiness checks the local database, not upstream."""
+def with_health(application, database, *, worker_required=False, worker_max_age=180):
+    """Liveness is process-only. Optional readiness checks durable worker progress."""
+    if type(worker_required) is not bool or type(worker_max_age) is not int or not 30 <= worker_max_age <= 600:
+        raise ValueError('Invalid worker readiness configuration')
+
     def wrapped(env, start_response):
         path = env.get('PATH_INFO')
         if path not in ('/healthz', '/readyz'):
@@ -37,6 +42,8 @@ def with_health(application, database):
                 try:
                     with _existing(database, 0.25) as db:
                         _probe(db)
+                        if worker_required and not worker_is_fresh(db, max_age=worker_max_age):
+                            raise sqlite3.OperationalError('Worker progress unavailable')
                 except (OSError, sqlite3.Error):
                     status, body = '503 Service Unavailable', b'{"status":"not_ready"}'
         start_response(status, [('Content-Type', 'application/json'), ('Cache-Control', 'no-store'),
@@ -74,7 +81,6 @@ def backup_jobs(source, destination):
             _probe(snapshot)
         with temporary.open('rb') as handle:
             os.fsync(handle.fileno())
-        # Same-directory hard link publishes atomically and refuses overwrite even on a race.
         os.link(temporary, destination)
         temporary.unlink()
         directory = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)

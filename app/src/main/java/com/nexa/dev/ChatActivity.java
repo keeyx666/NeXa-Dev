@@ -21,8 +21,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 
 public final class ChatActivity extends Activity {
-    // Serialize archive work even across an activity recreation. Close is queued last.
-    private static final ExecutorService DISK = Executors.newSingleThreadExecutor(r -> new Thread(r, "nexa-chat-disk"));
+    // Shared with backup activity: serialize all archive work across screen recreation.
+    static final ExecutorService DISK = Executors.newSingleThreadExecutor(r -> new Thread(r, "nexa-chat-disk"));
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable checkpoint = this::saveDraft;
     private SharedPreferences prefs;
@@ -76,7 +76,7 @@ public final class ChatActivity extends Activity {
                 ui.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     diskBusy = false;
-                    view = null; // Re-read disk before allowing another mutation.
+                    view = null;
                     render("Riwayat belum bisa dibuka atau disimpan. Data lama tidak ditimpa.");
                 });
             }
@@ -137,7 +137,20 @@ public final class ChatActivity extends Activity {
         } else if (!diskBusy && pending == null) {
             pane.button(actions, online ? "Kirim ke gateway" : "Simpan offline", true, true, this::submit);
         }
+        pane.button(actions, "Arsip", false, !busy, this::openBackup);
         pane.install();
+    }
+
+    private void openBackup() {
+        if (view == null || diskBusy || operation != null) return;
+        saveDraft();
+        startActivityForResult(new Intent(this, ChatBackupActivity.class), 9191);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        // Always re-read selection and imported sessions, even when the backup screen returns canceled.
+        if (request == 9191 && operation == null && !diskBusy) reload();
     }
 
     private void configure() {
@@ -179,9 +192,6 @@ public final class ChatActivity extends Activity {
         String[] titles = new String[count + offset];
         if (offset != 0) titles[0] = "Sesi terbaru";
         for (int i = 0; i < count; i++) titles[i + offset] = rows.get(i).title;
-
-        // Keep pagination outside the platform's crowded three-button footer.
-        // Only the bounded list scrolls; the older-page action stays visible.
         LinearLayout content = pane.column();
         int inset = pane.dp(12);
         content.setPadding(inset, 0, inset, 0);
@@ -247,7 +257,6 @@ public final class ChatActivity extends Activity {
                 messages = ChatHistory.context(archive, session.id, text);
                 if (durable) body = GatewayJobClient.submission(job, model, messages);
             } catch (JSONException oversized) { return new Submission(null, null, null); }
-            // The prompt and pending row (including UUID) commit together, before any POST.
             long rowId = archive.begin(session, text, online, job);
             ChatHistory.View next = new ChatHistory.View(archive, 0, false);
             if (online && (next.pending == null || next.pending.id != rowId || !job.equals(next.pending.jobId))) {
@@ -297,7 +306,7 @@ public final class ChatActivity extends Activity {
         } catch (JSONException invalid) { pane.feedback("Tampilan balasan sementara belum bisa diperbarui."); }
         DISK.execute(() -> {
             try { archive.update(id, "pending", text); }
-            catch (Exception ignored) { /* Terminal write reports failure; do not log chat content. */ }
+            catch (Exception ignored) { }
         });
     }
 

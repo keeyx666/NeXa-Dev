@@ -3,7 +3,6 @@ package com.nexa.dev;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
-import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -99,7 +98,8 @@ public final class PersonaActivity extends Activity {
         scroll.addView(body);
 
         String activeId = prefs.getString("active_persona", "");
-        for (JSONObject p : all()) {
+        List<JSONObject> personas = all();
+        for (JSONObject p : personas) {
             JSONObject cp = p;
             boolean active = cp.optString("id").equals(activeId);
             LinearLayout card = col();
@@ -146,7 +146,7 @@ public final class PersonaActivity extends Activity {
             dp2.setMargins(dp(4), dp(6), dp(4), dp(6));
             row.addView(del, dp2);
         }
-        if (all().isEmpty()) {
+        if (personas.isEmpty()) {
             text(body, "Belum ada karakter. Tambahkan karakter pertamamu.", 15, C_MUTED, false);
         }
 
@@ -207,7 +207,8 @@ public final class PersonaActivity extends Activity {
         } catch (JSONException ignored) { return; }
         all.add(p);
         try {
-            prefs.edit().putString("personas", new JSONArray(all).toString()).apply();
+            JSONArray arr = new JSONArray(all);
+            prefs.edit().putString("personas", arr.toString()).apply();
         } catch (JSONException ignored) {}
     }
 
@@ -217,7 +218,8 @@ public final class PersonaActivity extends Activity {
             if (all.get(i).optString("id").equals(id)) { all.remove(i); break; }
         }
         try {
-            prefs.edit().putString("personas", new JSONArray(all).toString()).apply();
+            JSONArray arr = new JSONArray(all);
+            prefs.edit().putString("personas", arr.toString()).apply();
         } catch (JSONException ignored) {}
     }
 

@@ -1,4 +1,4 @@
-"""Owner-run provisioning on a trusted Linux/macOS computer, never CI.
+"""Owner-run provisioning on trusted Linux/macOS or Android Termux, never CI.
 
 Requires Python 3, JDK keytool and authenticated GitHub CLI. Private material
 stays outside Git checkouts; gh receives secrets through stdin, not argv.
@@ -7,6 +7,7 @@ import argparse
 import base64
 import getpass
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tarfile
 
 REPO = 'keeyx666/NeXa-Dev'
 NAMES = ('NEXA_RELEASE_KEYSTORE_BASE64', 'NEXA_RELEASE_STORE_PASSWORD',
@@ -43,6 +45,61 @@ def outside_checkout(path):
         if (parent / '.git').exists():
             raise ValueError('Keep the signing backup outside every Git checkout')
     return path
+
+
+def encrypted_backup(destination, store_data, alias, store_password, key_password, pin):
+    """Create and decrypt-verify an age passphrase-encrypted archive; plaintext stays in memory."""
+    destination = outside_checkout(destination)
+    if destination.exists() or not destination.parent.is_dir():
+        raise ValueError('Choose a new backup filename in an existing directory')
+    if not shutil.which('age'):
+        raise ValueError('Install age to create an encrypted backup')
+    if not sys.stdin.isatty():
+        raise ValueError('Encrypted backup requires an interactive terminal')
+    credentials = json.dumps({
+        'alias': alias, 'store_password': store_password, 'key_password': key_password,
+    }).encode('utf-8')
+    metadata = (json.dumps({
+        'package': 'com.nexa.dev', 'certificate_sha256': pin, 'alias': alias,
+    }, indent=2) + '\n').encode('utf-8')
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+        for name, content in [('nexa-dev-release.p12', store_data),
+                              ('credentials.json', credentials), ('signing-public.json', metadata)]:
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            info.mode = 0o600
+            tar.addfile(info, io.BytesIO(content))
+    plaintext = archive.getvalue()
+    print('Create a separate backup passphrase at the age prompt. Save it securely; never send it in chat.', flush=True)
+    # Let age interact with /dev/tty. Never pass the passphrase through argv or environment.
+    encrypted = subprocess.run(['age', '-p'], input=plaintext, stdout=subprocess.PIPE,
+                               check=True, timeout=600).stdout
+    if not encrypted.startswith(b'age-encryption.org/v1\n'):
+        raise ValueError('age did not produce a valid encrypted backup')
+    private_file(destination, encrypted)
+    print('Re-enter the backup passphrase to verify decryption.', flush=True)
+    verified = subprocess.run(['age', '-d', str(destination)], stdout=subprocess.PIPE,
+                              check=True, timeout=600).stdout
+    if verified != plaintext:
+        raise ValueError('Encrypted backup verification failed; no Secrets uploaded')
+    print('Verified encrypted backup: ' + str(destination))
+
+
+def load_local_key(directory):
+    directory = outside_checkout(directory).resolve(strict=True)
+    store = directory / 'nexa-dev-release.p12'
+    credentials = directory / 'credentials.json'
+    if not directory.is_dir() or directory.stat().st_mode & 0o077:
+        raise ValueError('Local signing directory must be private (chmod 700)')
+    for path in (store, credentials):
+        if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+            raise ValueError('Local signing material must be a private regular file (chmod 600)')
+    saved = json.loads(credentials.read_text(encoding='utf-8'))
+    if not isinstance(saved, dict) or any(not isinstance(saved.get(k), str) or not saved[k]
+                                          for k in ('alias', 'store_password', 'key_password')):
+        raise ValueError('Incomplete local signing credentials')
+    return store, saved['alias'], saved['store_password'], saved['key_password']
 
 
 def key_environment(store_password, key_password):
@@ -89,24 +146,32 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--new', action='store_true', help='Create FIRST permanent key only, not a replacement')
     mode.add_argument('--existing', type=Path, help='Reuse the ORIGINAL distribution keystore')
+    mode.add_argument('--resume', action='store_true', help='Reuse a key and credentials already saved in --directory')
     parser.add_argument('--directory', type=Path, default=Path.home() / '.local/share/nexa-signing/permanent-v1')
     parser.add_argument('--alias', default='nexa-dev-release')
     parser.add_argument('--replace-secrets', action='store_true', help='Explicitly replace existing secrets with the SAME pinned key')
+    parser.add_argument('--encrypted-backup', type=Path, help='Create and verify a new age-encrypted recovery archive before upload')
     options = parser.parse_args()
     try:
         if os.name != 'posix' or os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS'):
-            raise ValueError('Run on the owner Linux/macOS computer, not CI')
+            raise ValueError('Run on the owner Linux/macOS computer or trusted Android Termux, not CI')
         if not all(shutil.which(tool) for tool in ('keytool', 'gh')):
             raise ValueError('Install JDK keytool and GitHub CLI; run gh auth login')
-        if not options.alias or options.alias != options.alias.strip() or any(c in options.alias for c in '\r\n'):
-            raise ValueError('Invalid key alias')
+        if options.encrypted_backup:
+            backup = outside_checkout(options.encrypted_backup)
+            if backup.exists() or not backup.parent.is_dir() or not shutil.which('age') or not sys.stdin.isatty():
+                raise ValueError('A new writable backup filename, age and interactive terminal are required')
         existing = json.loads(run(['gh', 'secret', 'list', '--repo', REPO, '--json', 'name']))
         replacing = set(NAMES).intersection(item['name'] for item in existing)
         original_pin = current_pin()
-        if options.new and original_pin:
-            raise ValueError('A distribution certificate is already pinned; reuse its original keystore')
+        if options.new and (original_pin or replacing):
+            raise ValueError('Signing metadata already exists; reuse the original keystore, even after a partial upload')
         if replacing and not options.replace_secrets:
             raise ValueError('Secrets already exist; inspect and reuse the original key before replacing')
+        if options.resume:
+            store, options.alias, password, key_password = load_local_key(options.directory)
+        if not options.alias or options.alias != options.alias.strip() or any(c in options.alias for c in '\r\n'):
+            raise ValueError('Invalid key alias')
         print('Target: ' + REPO + ' / com.nexa.dev')
         print('A different key CANNOT update an existing installation. Never uninstall to force an update.')
         confirmation = 'CREATE FIRST PERMANENT KEY' if options.new else 'REUSE ORIGINAL KEY'
@@ -128,12 +193,15 @@ def main():
                  '-validity', '36500', '-dname', 'CN=NeXa Dev Distribution, O=NeXa', '-noprompt'], env=env)
             store.chmod(0o600)
             key_password = password
-        else:
+        elif options.existing:
             store = outside_checkout(options.existing).resolve(strict=True)
             if not store.is_file() or store.stat().st_mode & 0o077:
                 raise ValueError('Original keystore must be a private file (chmod 600)')
             password = getpass.getpass('Original keystore password: ')
             key_password = getpass.getpass('Original key password (Enter = keystore password): ') or password
+            env = key_environment(password, key_password)
+            directory = None
+        else:
             env = key_environment(password, key_password)
             directory = None
         data = store.read_bytes()
@@ -148,7 +216,12 @@ def main():
                 'package': 'com.nexa.dev', 'certificate_sha256': pin, 'alias': options.alias,
             }, indent=2) + '\n').encode('utf-8'))
             print('Private backup created in: ' + str(directory))
-            print('Copy this entire directory to encrypted OFFLINE storage before continuing.')
+        if options.encrypted_backup:
+            encrypted_backup(options.encrypted_backup, data, options.alias, password, key_password, pin)
+            print('Copy the encrypted archive to a separate trusted device/offline storage. Keep its passphrase separately.')
+        elif directory or options.resume:
+            print('Copy the private signing directory to encrypted OFFLINE storage before continuing.')
+        if directory or options.resume or options.encrypted_backup:
             if input('Type BACKUP VERIFIED after checking your private backup: ').strip() != 'BACKUP VERIFIED':
                 raise ValueError('Stopped before upload; reuse the existing key next time')
         print('Public certificate SHA-256: ' + pin)
@@ -166,3 +239,4 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
+

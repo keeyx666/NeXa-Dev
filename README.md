@@ -14,7 +14,7 @@ Aplikasi native Android pemilik NeXa, package `com.nexa.dev` (API 26–35). Bran
 
 ## Gerbang rilis
 
-Build release R8/non-debuggable sudah disiapkan, tetapi **APK unsigned tidak dapat dipasang langsung**. [Signing permanen](docs/signing-permanent.md) memakai keystore asli pemilik, empat GitHub Secrets dan pin sertifikat publik. Tidak ada key distribusi pengganti buatan CI. Uji emulator QA tidak menjadikan artifact unsigned sebagai APK distribusi.
+Build release R8/non-debuggable sudah disiapkan, tetapi **APK unsigned tidak dapat dipasang langsung**. [Signing permanen](docs/signing-permanent.md) memakai keystore asli pemilik, empat GitHub Secrets dan pin sertifikat publik. Tidak ada key distribusi pengganti buatan CI. Pemilik Android dapat menggunakan [setup Termux](docs/signing-permanent.md#android-termux-provisioning-satu-kali) untuk membuat/menggunakan kembali key, memverifikasi backup terenkripsi dan mengisi Secrets langsung dari HP. Uji emulator QA tidak menjadikan artifact unsigned sebagai APK distribusi.
 
 [Checkpoint](docs/rebuild-checkpoint.md) mencatat commit, CI dan batas bukti. [Gate production](.github/workflows/production-probe.yml) memeriksa fixed-host HTTPS secara read-only, terpisah dari build. Kelulusan host/emulator tidak membuktikan DNS/TLS, owner login, Xemarux live atau recovery production.
 

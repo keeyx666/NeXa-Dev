@@ -8,7 +8,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -171,16 +174,40 @@ public final class ChatActivity extends Activity {
 
     private void showSessions(long before, List<ChatArchive.Session> rows) {
         render("");
-        if (!visible) return;
+        if (!visible || isFinishing() || isDestroyed()) return;
         int count = Math.min(ChatArchive.SESSION_PAGE, rows.size()), offset = before == 0 ? 0 : 1;
         String[] titles = new String[count + offset];
         if (offset != 0) titles[0] = "Sesi terbaru";
         for (int i = 0; i < count; i++) titles[i + offset] = rows.get(i).title;
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Sesi chat")
-                .setItems(titles, (d, i) -> {
-                    if (i < offset) chooseSession(0); else select(rows.get(i - offset).id);
-                }).setPositiveButton("Chat baru", (d, i) -> select(null)).setNegativeButton("Tutup", null);
-        if (rows.size() > count) dialog.setNeutralButton("Sesi lebih lama", (d, i) -> chooseSession(rows.get(count - 1).order));
+
+        // Keep pagination outside the platform's crowded three-button footer.
+        // Only the bounded list scrolls; the older-page action stays visible.
+        LinearLayout content = pane.column();
+        int inset = pane.dp(12);
+        content.setPadding(inset, 0, inset, 0);
+        ListView list = new ListView(this);
+        list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, titles));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Sesi chat")
+                .setView(content)
+                .setPositiveButton("Chat baru", (d, i) -> select(null))
+                .setNegativeButton("Tutup", null).create();
+        if (rows.size() > count) {
+            Button older = new Button(this);
+            older.setText("Sesi lebih lama");
+            older.setAllCaps(false);
+            older.setMinHeight(pane.dp(48));
+            older.setOnClickListener(v -> {
+                dialog.dismiss();
+                chooseSession(rows.get(count - 1).order);
+            });
+            content.addView(older, new LinearLayout.LayoutParams(-1, -2));
+        }
+        int height = Math.min(280, Math.max(80, getResources().getConfiguration().screenHeightDp / 3));
+        content.addView(list, new LinearLayout.LayoutParams(-1, pane.dp(height)));
+        list.setOnItemClickListener((parent, item, position, id) -> {
+            dialog.dismiss();
+            if (position < offset) chooseSession(0); else select(rows.get(position - offset).id);
+        });
         dialog.show();
     }
 

@@ -1,4 +1,6 @@
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -27,7 +29,7 @@ class OperationsTests(unittest.TestCase):
         app = with_health(auth_required, database if database is not None else self.source)
         body = b''.join(app({'PATH_INFO': path, 'REQUEST_METHOD': method},
                             lambda status, headers: head.extend((status, dict(headers)))))
-        return *head, body
+        return head[0], head[1], body
 
     def test_probe_only_exposes_local_state_and_preserves_auth(self):
         status, headers, body = self.request('/readyz')
@@ -51,13 +53,21 @@ class OperationsTests(unittest.TestCase):
         self.assertFalse(missing.exists())
 
     def test_backup_keeps_running_database_intact_and_never_overwrites(self):
-        self.jobs.create('owner', self.id, 'fixture', [{'role': 'user', 'content': 'fixture prompt'}],
-                         allows=lambda *_: True)
-        self.jobs.run_one(lambda *_: 'fixture result', allows=lambda *_: True)
         destination = self.root / 'copy.db'
-        backup_jobs(self.source, destination)
+        with closing(self.jobs.connect()) as writer:
+            # Keep a connection open so committed changes can remain in the WAL.
+            self.jobs.create('owner', self.id, 'fixture', [{'role': 'user', 'content': 'fixture prompt'}],
+                             allows=lambda *_: True)
+            self.jobs.run_one(lambda *_: 'fixture result', allows=lambda *_: True)
+            writer.execute('BEGIN IMMEDIATE')
+            writer.execute('UPDATE jobs SET result=? WHERE id=?', ('uncommitted output', self.id))
+            backup_jobs(self.source, destination)
+            writer.rollback()
         self.assertEqual(0o600, destination.stat().st_mode & 0o777)
-        self.assertEqual(self.jobs.get('owner', self.id), Jobs(destination).get('owner', self.id))
+        with closing(sqlite3.connect(destination.as_uri() + '?mode=ro', uri=True)) as copy:
+            self.assertEqual(('delete',), copy.execute('PRAGMA journal_mode').fetchone())
+            self.assertEqual(('succeeded', 'fixture result'), copy.execute(
+                'SELECT status, result FROM jobs WHERE subject=? AND id=?', ('owner', self.id)).fetchone())
         with self.assertRaises(FileExistsError):
             backup_jobs(self.source, destination)
         self.assertEqual('fixture result', self.jobs.get('owner', self.id)['result'])
@@ -65,7 +75,7 @@ class OperationsTests(unittest.TestCase):
     def test_backup_fails_closed_for_missing_source_and_open_directory(self):
         missing = self.root / 'missing.db'
         destination = self.root / 'copy.db'
-        with self.assertRaises(OSError if False else __import__('sqlite3').Error):
+        with self.assertRaises(sqlite3.Error):
             backup_jobs(missing, destination)
         self.assertFalse(destination.exists())
         self.assertFalse(missing.exists())

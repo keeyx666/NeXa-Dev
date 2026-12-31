@@ -1,30 +1,26 @@
 # NeXa Dev gateway runtime
 
-Backend runtime kini memiliki tiga lapisan yang bisa diuji tanpa secret produksi:
+`gateway/runtime.py` menyatukan sesi owner yang diverifikasi server, daftar model yang diizinkan, adapter Xemarux pada origin tetap `https://ai.xemarux.com`, HTTP SSE dan persistent job SQLite. Aplikasi APK tidak dapat menerbitkan sesi sendiri. `GET /v1/models`, SSE dan akses job pada runtime ini tetap owner-only. Token dan API key bukan hal yang sama.
 
-- `gateway/session.py` memverifikasi sesi owner berumur pendek dengan HMAC. Secret hanya dibaca di server; APK tidak dapat membuat atau memperpanjang sesi.
-- `gateway/xemarux.py` mengakses origin tetap `https://ai.xemarux.com` melalui TLS, mengambil katalog model dari upstream, hanya mempertahankan ID yang ada di `NEXA_APPROVED_MODELS`, dan meneruskan SSE yang tervalidasi.
-- `gateway/runtime.py` menyatukan verifier, provider, penyimpanan SQLite job, dan `DevGateway`. `GET /v1/models` serta `POST /v1/chat/completions` hanya menerima sesi owner yang terverifikasi.
+## Siapkan staging terpisah
 
-## Konfigurasi server
+- Inject `NEXA_OWNER_SUBJECT`, `NEXA_SESSION_SECRET` (acak, minimal 32 byte), `XEMARUX_API_KEY`, `NEXA_APPROVED_MODELS` (ID dipisah koma) dan `NEXA_JOBS_DB` (path absolut ke volume persisten privat) di hosting, bukan di repo, chat atau APK. Pakai konfigurasi dan database staging yang terpisah dari production.
+- Jalankan factory `gateway.runtime:create_application()` di server WSGI yang dikelola, di balik reverse proxy TLS. Worker `python -m gateway.worker` berjalan sebagai proses terpisah pada host dan volume yang sama, dengan pengguna layanan non-root. Jangan gunakan server fixture atau volume jaringan SQLite untuk production.
+- `/healthz` hanya memeriksa proses HTTP. `/readyz` memeriksa database yang sudah ada secara baca-saja (`503` jika gagal); tidak memeriksa heartbeat worker, kemampuan tulis, kredensial Xemarux ataupun inferensi. Keduanya melayani GET/HEAD dan tidak menampilkan rahasia atau data job. Probe worker dan alert antrean harus ditambahkan terpisah.
+- Sebelum buka akses: pasang batas ukuran request, rate dan concurrency di proxy, matikan buffering untuk SSE, jangan retry POST otomatis, dan jangan log header Authorization, prompt atau hasil. Tetapkan batas antrean dan retensi terminal yang menjaga idempotensi. Batas operasional bukan kuota pemakaian tambahan owner.
+- Verifikasi DNS dan sertifikat staging terlebih dahulu. Dengan sesi owner yang diterbitkan melalui control plane tepercaya, periksa katalog, satu inferensi sintetis, serta job yang selesai ketika klien terputus. Ulangi dengan sesi tidak sah untuk memastikan akses ditolak. Jangan pindahkan trafik ke `api.hainexa.com` hanya karena CI lokal hijau.
 
-Sediakan melalui secret manager atau environment hosting, bukan commit/APK:
+## Backup dan latihan pemulihan
 
-- `NEXA_OWNER_SUBJECT` — subject akun owner yang sudah diverifikasi control plane;
-- `NEXA_SESSION_SECRET` — secret acak minimal 32 byte;
-- `XEMARUX_API_KEY` — credential provider, hanya di backend;
-- `NEXA_APPROVED_MODELS` — daftar ID model dipisahkan koma;
-- `NEXA_JOBS_DB` — path volume SQLite privat yang persisten.
+Pada host layanan, buat direktori tujuan terpisah dengan mode `0700` di volume privat. Jalankan lewat operator atau scheduler privat, di luar checkout:
 
-Contoh integrasi host:
-
-```python
-from gateway.runtime import create_runtime
-runtime = create_runtime()
-application = runtime.application
-# Jalankan runtime.run_one() di worker terpisah, bukan dari request thread.
+```sh
+umask 077
+python -m gateway.operations --source /var/lib/nexa/jobs.db /var/backups/nexa/jobs-2026-12-31.db
 ```
 
-Kode ini belum melakukan deployment atau membuat DNS `api.hainexa.com`. Sebelum dibuka ke internet, host tetap harus memakai TLS, secret manager, rotasi sesi, backup/retensi SQLite, rate/concurrency control, health monitoring, dan adapter control plane untuk menerbitkan sesi owner.
+Gunakan nama tujuan unik. Tool mengambil snapshot SQLite yang konsisten (termasuk transaksi yang sudah commit ke WAL), mengecek integritas, dan menerbitkan file mode `0600` tanpa menimpa backup. Jangan mengunggah snapshot ke artifact CI atau membagikannya: isinya bisa termasuk prompt yang menunggu dan hasil chat. Simpan salinan terenkripsi dengan retensi yang disepakati.
 
-Semua tes runtime menggunakan credential fixture lokal; tidak ada pengujian live atau secret yang disimpan di repository.
+Uji restore ke volume terisolasi dengan worker dinonaktifkan. Jangan memasang snapshot lama langsung ke worker live: row queued dalam snapshot bisa sudah diproses setelah snapshot diambil. Rekonsiliasi status dengan catatan produksi sebelum membuka worker; tanpa bukti, jangan memutar ulang job yang statusnya tidak diketahui.
+
+Belum ada deployment atau verifikasi DNS/TLS/Xemarux live pada batch ini. Tes CI memakai data sintetis.

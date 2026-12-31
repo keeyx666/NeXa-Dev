@@ -1,18 +1,24 @@
 # Balasan yang dapat diambil setelah NeXa Dev ditutup
 
-`gateway/jobs.py` adalah inti penyimpanan dan worker SQLite. `gateway/chat_jobs_api.py` menyediakan adapter WSGI untuk submit, baca, dan cancel. CI menjalankannya dengan gateway loopback, identitas uji dan hasil sintetis. **Tidak ada deployment, integrasi Android, atau koneksi Xemarux pada jalur baru ini.** Chat Android tetap menggunakan SSE lama, memulihkan potongan lokal, dan tidak mengulang permintaan otomatis.
+## Memakai mode job
 
-## Kontrak staging
+1. Buka **Gateway**, isi ID model dan token sesi owner, lalu aktifkan **Simpan job di server agar bisa dilanjutkan**. Ini opsional; default tetap SSE ketika terhubung. Mode offline tetap lokal.
+2. Saat mengirim, Android menyimpan UUID dan balasan pending secara lokal sebelum `POST /v1/chat/jobs`. Worker terpisah memproses job tanpa bergantung pada koneksi Android.
+3. Setelah aplikasi dibuka kembali, masukkan token sesi aktif untuk akun owner yang sama dan tekan **Cek status**. Android memakai `GET /v1/chat/jobs/{id}` saja; tidak ada pengiriman ulang otomatis maupun fallback ke SSE, termasuk saat konfirmasi POST hilang.
+4. **Jeda cek** menghentikan polling lokal saja. **Batalkan job** meminta pembatalan di server setelah konfirmasi; ini tidak menjamin Xemarux berhenti atau membatalkan biaya. **Lepas pelacakan** tidak membatalkan job server.
 
-1. Android menyimpan UUID ke sesi lokal **sebelum** mengirim. `POST /v1/chat/jobs` menerima `{id, model, messages}` dan mengembalikan `202` dengan `{id, status, result, error}` setelah penyimpanan berhasil. UUID identik dan payload sama pada akun yang sama mengembalikan pekerjaan lama; payload berbeda menghasilkan `409`.
-2. Worker terpisah menjalankan job terlepas dari koneksi Android. Server memeriksa hak model saat menerima job baru dan sebelum menjalankannya. Bila worker hilang setelah mulai, job ditandai gagal saat lease kedaluwarsa dan tidak dikirim ulang otomatis. Timeout provider harus lebih pendek dari lease.
-3. Setelah login kembali, Android menggunakan `GET /v1/chat/jobs/{id}` untuk mengambil status dan hasil menggunakan token sesi baru akun yang sama. Jangan melakukan `POST` otomatis setelah force-stop atau ketika konfirmasi submit hilang. Jangan menyamakan koneksi terputus dengan pembatalan. Status: `queued`, `running`, `succeeded`, `failed`, `cancelled`.
-4. `POST /v1/chat/jobs/{id}/cancel` membatalkan job di NeXa dan membuang hasil yang datang terlambat. Jangan mengklaim Xemarux berhenti atau biaya batal tanpa konfirmasi upstream. Job milik akun lain tidak dapat dibaca atau dibatalkan; API menggunakan `404` seperti job yang tak dikenal. Respons tidak boleh disimpan cache perantara.
+Token hanya di memori. `401` saat cek mengosongkan sesi lokal tetapi mempertahankan UUID. `404` mempertahankan UUID dan tidak memicu POST. Balasan SSE pending lama tanpa UUID ditandai terputus saat dibuka ulang. Riwayat lokal masih memakai snapshot; pagination layar bukan penghapusan batas penyimpanan.
 
-## Syarat sebelum aktivasi
+## Kontrak gateway
 
-- Mount adapter lewat `make_app(jobs, authenticate=..., allows=...)` di gateway tepercaya. `authenticate` wajib memvalidasi token server, masa berlaku, scope, dan mengembalikan identitas akun stabil; jangan mempercayai identitas dari body atau header klien. Izin model tetap di server. Terapkan TLS, batas request/kuota per akun, batas antrean dan periode retensi sebelum terekspos.
-- SQLite untuk aplikasi dan worker single-host dengan volume persisten privat; bukan untuk multi-host. Tetapkan retensi hasil dan tombstone idempotensi, lindungi volume dan backup, serta jangan log prompt, hasil atau token. Jalur lokal Android belum memakai kontrak ini. Tidak ada migrasi data produksi.
-- Uji penerimaan akhir Android API 26/35: terima konfirmasi job, force-stop saat worker berjalan, buka ulang, login kembali, ambil hasil yang sama tanpa membuat job kedua. Uji juga kehilangan respons POST, akses akun berbeda, kedaluwarsa dan pembatalan. Setelah itu baru gunakan staging Xemarux sesuai kuota dan aturan IP.
+- `POST /v1/chat/jobs` menerima `{id, model, messages}` dan mengembalikan `202` serta `{id, status, result, error}` setelah penyimpanan berhasil. UUID dan payload yang identik pada akun yang sama mengembalikan row lama; payload berbeda menghasilkan `409`.
+- Gateway memeriksa izin model saat membuat dan menjalankan job. Lease worker yang kedaluwarsa menyebabkan job gagal, bukan diputar ulang otomatis. Deadline provider harus lebih pendek dari lease.
+- `GET /v1/chat/jobs/{id}` membaca status. `POST /v1/chat/jobs/{id}/cancel` membatalkan di NeXa dan membuang hasil terlambat. Job akun lain diperlakukan seperti ID yang tak ditemukan. Respons tidak boleh dicache.
 
-Jalankan tes dari root: `python -m unittest discover -s checks -p 'test_gateway_jobs*.py' -v`.
+## Bukti uji Android
+
+[CI commit `84a8dbd`](https://github.com/keeyx666/NeXa-Dev/actions/runs/52868424344) lulus pada API 26 dan 35: force-stop saat worker berjalan, pemulihan UUID dan balasan yang sama, hanya satu POST pembuatan per job, balasan POST yang hilang, akses ditolak (`401` dan `404`), jeda lokal, cancel, dan hasil terlambat yang dibuang.
+
+CI memakai APK `com.nexa.dev.fixture`, SQLite sementara dan provider sintetis di `127.0.0.1:18765` melalui `adb reverse`; bukan bukti konektivitas Xemarux. APK debug dan release biasa tetap memakai HTTPS `api.hainexa.com`. Untuk opsi staging dan backup, lihat [gateway runtime](gateway-runtime.md).
+
+Tes backend dari root: `python -m unittest discover -s checks -p 'test_gateway_jobs*.py' -v`.

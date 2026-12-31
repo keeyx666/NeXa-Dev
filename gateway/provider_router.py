@@ -1,112 +1,104 @@
-"""Safe owner-only local-provider adapter and bounded smart router.
-
-The adapter targets an operator-managed Ollama-compatible endpoint on a private
-network. It never accepts a provider URL or credential from an HTTP request and
-is disabled unless explicitly configured. It is not a claim that a local model
-is uncensored, safe, or production-ready; capabilities are operator-declared
-and must be verified independently.
-"""
-from contextlib import closing
-from http.client import HTTPConnection, HTTPSConnection
+"""Owner model routing by explicit ID, with no cross-provider replay."""
+from contextlib import closing, contextmanager
+from http.client import HTTPConnection
 import json
-from time import monotonic, sleep
-from urllib.parse import urlsplit
+import re
+from time import monotonic
 
 from .dev_access import ProviderRateLimited
 from .jobs import ProviderUnavailable
-from .validation import valid_model, validate_messages
+from .validation import strict_json, validate_messages
+
+LOCAL_PREFIX = 'nexa-local/'
+_ENDPOINT = re.compile(r'http://127\.0\.0\.1:([1-9][0-9]{0,4})/?')
+_MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*){0,2}(?::[A-Za-z0-9][A-Za-z0-9_.-]*)?')
+_EVENT_MAX = 256 * 1024
 
 
 class LocalProvider:
-    """Ollama-compatible /api/chat adapter with bounded NDJSON validation."""
-    def __init__(self, endpoint, models, *, connect_timeout=5, read_timeout=90,
-                 connect=None):
-        if not isinstance(endpoint, str) or not endpoint.startswith(('http://', 'https://')):
-            raise ValueError('Local provider endpoint must use HTTP(S)')
-        parsed = urlsplit(endpoint)
-        if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ('', '/'):
-            raise ValueError('Local provider endpoint must not contain credentials or a path')
-        if parsed.hostname is None or parsed.port is not None and not 1 <= parsed.port <= 65535:
-            raise ValueError('Invalid local provider endpoint')
-        if not isinstance(models, (list, tuple, set, frozenset)) or not models or not all(valid_model(m) for m in models):
-            raise ValueError('Local provider models are required')
-        if type(connect_timeout) is not int or not 1 <= connect_timeout <= 30:
-            raise ValueError('Invalid local connect timeout')
-        if type(read_timeout) is not int or not 10 <= read_timeout <= 300:
-            raise ValueError('Invalid local read timeout')
-        self.endpoint = parsed
+    """Text-only Ollama adapter. The operator binds a cloud-disabled daemon to loopback."""
+    def __init__(self, endpoint, models, *, connect=HTTPConnection):
+        match = _ENDPOINT.fullmatch(endpoint) if isinstance(endpoint, str) else None
+        if not match or int(match[1]) > 65535:
+            raise ValueError('Ollama endpoint must use literal IPv4 loopback and an explicit port')
+        if (not isinstance(models, (list, tuple, set, frozenset)) or not 1 <= len(models) <= 128
+                or any(not isinstance(m, str) or len(m) + len(LOCAL_PREFIX) > 160
+                       or not _MODEL.fullmatch(m) for m in models)):
+            raise ValueError('Invalid local model allowlist')
+        self._port = int(match[1])
         self._models = frozenset(models)
-        self._connect_timeout = connect_timeout
-        self._read_timeout = read_timeout
-        self._connect = connect or (HTTPSConnection if parsed.scheme == 'https' else HTTPConnection)
+        self._connect = connect
 
-    def active_models(self):
-        return frozenset(self._models)
-
-    def _connection(self):
-        host = self.endpoint.hostname
-        if self.endpoint.port is None:
-            return self._connect(host, timeout=self._connect_timeout)
-        return self._connect(host, self.endpoint.port, timeout=self._connect_timeout)
-
-    def stream(self, model, messages):
-        if model not in self._models:
-            raise PermissionError('Model not approved for local provider')
-        validate_messages(messages)
-        payload = json.dumps({'model': model, 'messages': messages, 'stream': True},
-                             ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-        connection = self._connection()
+    @contextmanager
+    def _open(self, method, path, media, body=None):
+        headers = {'Accept': media, 'Accept-Encoding': 'identity', 'Connection': 'close'}
+        if body is not None:
+            headers['Content-Type'] = 'application/json; charset=utf-8'
         try:
-            connection.request('POST', '/api/chat', body=payload, headers={
-                'Accept': 'application/x-ndjson', 'Content-Type': 'application/json; charset=utf-8',
-                'Content-Length': str(len(payload)), 'Connection': 'close'})
-            response = connection.getresponse()
-            if response.status == 429:
-                raise ProviderRateLimited
-            content_type = response.getheader('Content-Type', '').split(';', 1)[0].strip().lower()
-            if response.status != 200 or content_type not in ('application/x-ndjson', 'application/json', 'text/plain'):
-                raise ProviderUnavailable
-            deadline = monotonic() + self._read_timeout
-            total = 0
-            meaningful = False
-            while True:
-                if monotonic() >= deadline:
-                    raise ProviderUnavailable
-                line = response.readline(256 * 1024 + 1)
-                if not line or len(line) > 256 * 1024:
-                    raise ProviderUnavailable
-                total += len(line)
-                if total > 4 * 1024 * 1024:
-                    raise ProviderUnavailable
-                try:
-                    event = json.loads(line.decode('utf-8'))
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    raise ProviderUnavailable from None
-                if not isinstance(event, dict) or set(event) - {'model', 'created_at', 'message', 'done', 'done_reason'}:
-                    raise ProviderUnavailable
-                message = event.get('message')
-                if message is not None:
-                    if not isinstance(message, dict) or set(message) - {'role', 'content'}:
+            with closing(self._connect('127.0.0.1', self._port, timeout=20)) as connection:
+                connection.request(method, path, body=body, headers=headers)
+                with closing(connection.getresponse()) as response:
+                    if response.status == 429:
+                        raise ProviderRateLimited
+                    actual = response.getheader('Content-Type', '').split(';', 1)[0].strip().lower()
+                    if response.status != 200 or actual != media:
                         raise ProviderUnavailable
-                    delta = message.get('content')
-                    if not isinstance(delta, str) or len(delta.encode('utf-16-le')) > 128000:
-                        raise ProviderUnavailable
-                    if delta:
-                        meaningful |= bool(delta.strip())
-                        yield delta
-                done = event.get('done')
-                if done is True:
-                    if not meaningful:
-                        raise ProviderUnavailable
-                    return
-                if done is not None and done is not False:
-                    raise ProviderUnavailable
-        except (ProviderRateLimited, ProviderUnavailable):
+                    yield response
+        except (ProviderUnavailable, ProviderRateLimited):
             raise
         except Exception:
             raise ProviderUnavailable from None
-        finally:
-            connection.close()
+
+    def active_models(self):
+        limit = 1024 * 1024
+        with self._open('GET', '/api/tags', 'application/json') as response:
+            raw = response.read(limit + 1)
+            if len(raw) > limit:
+                raise ProviderUnavailable
+            rows = strict_json(raw)['models']
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise ProviderUnavailable
+            return frozenset(row['name'] for row in rows if isinstance(row.get('name'), str)
+                             and row['name'] in self._models and type(row.get('size')) is int
+                             and row['size'] > 0 and not (row.get('remote_model') or row.get('remote_host')))
+
+    def stream(self, model, messages):
+        if model not in self._models:
+            raise PermissionError('Model not approved')
+        validate_messages(messages)
+        body = json.dumps({'model': model, 'messages': messages, 'stream': True},
+                          ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        deadline = monotonic() + 80
+        used = units = 0
+        meaningful = False
+        with self._open('POST', '/api/chat', 'application/x-ndjson', body) as response:
+            while monotonic() < deadline:
+                line = response.readline(_EVENT_MAX + 1)
+                used += len(line)
+                if (monotonic() >= deadline or not line.endswith(b'\n') or len(line) > _EVENT_MAX
+                        or used > 4 * 1024 * 1024):
+                    raise ProviderUnavailable
+                event = strict_json(line)
+                if (not isinstance(event, dict) or 'error' in event or event.get('remote_model')
+                        or event.get('remote_host') or type(event.get('done')) is not bool):
+                    raise ProviderUnavailable
+                message = event.get('message')
+                if not isinstance(message, dict) or message.get('role') != 'assistant' or message.get('tool_calls'):
+                    raise ProviderUnavailable
+                delta = message.get('content')
+                if not isinstance(delta, str) or (event['done'] and event.get('done_reason', 'stop') != 'stop'):
+                    raise ProviderUnavailable
+                units += len(delta.encode('utf-16-le')) // 2
+                if units > 64_000:
+                    raise ProviderUnavailable
+                meaningful |= bool(delta.strip())
+                for offset in range(0, len(delta), 8192):
+                    yield delta[offset:offset + 8192]
+                if event['done']:
+                    if not meaningful:
+                        raise ProviderUnavailable
+                    return
+            raise ProviderUnavailable
 
     def generate(self, model, messages):
         try:
@@ -115,77 +107,43 @@ class LocalProvider:
             raise ProviderUnavailable from None
 
 
-class CircuitBreaker:
-    def __init__(self, *, failures=3, cooldown=30, clock=monotonic):
-        if type(failures) is not int or not 1 <= failures <= 20 or type(cooldown) is not int or not 1 <= cooldown <= 3600:
-            raise ValueError('Invalid circuit breaker')
-        self.failures = failures
-        self.cooldown = cooldown
-        self.clock = clock
-        self.count = 0
-        self.opened = 0.0
+class OwnerModels:
+    def __init__(self, remote, local=None):
+        self._remote, self._local = remote, local
 
-    def available(self):
-        return self.count < self.failures or self.clock() - self.opened >= self.cooldown
+    def _route(self, model):
+        if model.startswith(LOCAL_PREFIX):
+            return self._local, model[len(LOCAL_PREFIX):]
+        return self._remote, model
 
-    def success(self):
-        self.count = 0
-        self.opened = 0.0
-
-    def failure(self):
-        self.count += 1
-        if self.count >= self.failures:
-            self.opened = self.clock()
-
-
-class SmartRouter:
-    """Routes only to explicitly configured adapters, with no ambiguous replay."""
-    def __init__(self, primary, secondary=None, *, secondary_models=(), retries=1, backoff=0.05):
-        self.primary = primary
-        self.secondary = secondary
-        self.secondary_models = frozenset(secondary_models)
-        if type(retries) is not int or not 0 <= retries <= 2 or type(backoff) not in (int, float) or not 0 <= backoff <= 5:
-            raise ValueError('Invalid router retry policy')
-        self.retries = retries
-        self.backoff = backoff
-        self.primary_breaker = CircuitBreaker()
-        self.secondary_breaker = CircuitBreaker()
-
-    def active_models(self):
-        result = set(self.primary.active_models())
-        if self.secondary is not None and self.secondary_breaker.available():
-            result.update(self.secondary.active_models().intersection(self.secondary_models))
+    def catalog(self):
+        result = set()
+        reachable = False
+        for adapter, prefix in ((self._remote, ''), (self._local, LOCAL_PREFIX)):
+            if adapter is None:
+                continue
+            try:
+                ids = adapter.active_models()
+            except (ProviderUnavailable, ProviderRateLimited):
+                continue
+            reachable = True
+            result.update(prefix + m for m in ids if prefix or not m.startswith(LOCAL_PREFIX))
+        if not reachable:
+            raise ProviderUnavailable
         return frozenset(result)
 
-    def _candidates(self, model):
-        candidates = []
-        if self.primary_breaker.available() and model in self.primary.active_models():
-            candidates.append((self.primary, self.primary_breaker))
-        if self.secondary is not None and self.secondary_breaker.available() and model in self.secondary_models \
-                and model in self.secondary.active_models():
-            candidates.append((self.secondary, self.secondary_breaker))
-        return candidates
+    def active(self, model):
+        adapter, native = self._route(model)
+        return adapter is not None and native in adapter.active_models()
 
     def stream(self, model, messages):
-        # A provider stream cannot be safely resumed after bytes were emitted: only
-        # choose the next adapter before yielding any output.
-        for index, (adapter, breaker) in enumerate(self._candidates(model)):
-            for attempt in range(self.retries + 1):
-                try:
-                    output = list(adapter.stream(model, messages))
-                    if not output or not ''.join(output).strip():
-                        raise ProviderUnavailable
-                    breaker.success()
-                    yield from output
-                    return
-                except (ProviderUnavailable, ProviderRateLimited):
-                    breaker.failure()
-                    if index + 1 < len(self._candidates(model)) or attempt < self.retries:
-                        if self.backoff:
-                            sleep(self.backoff * (attempt + 1))
-                        continue
-                    break
-        raise ProviderUnavailable
+        adapter, native = self._route(model)
+        if adapter is None:
+            raise ProviderUnavailable
+        return adapter.stream(native, messages)
 
     def generate(self, model, messages):
-        return ''.join(self.stream(model, messages))
+        adapter, native = self._route(model)
+        if adapter is None:
+            raise ProviderUnavailable
+        return adapter.generate(native, messages)

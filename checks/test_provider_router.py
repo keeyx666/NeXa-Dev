@@ -1,65 +1,63 @@
-"""Provider adapter and routing regressions."""
-import json
-import socket
-import tempfile
 import unittest
-from http.client import HTTPResponse
 from io import BytesIO
-from unittest.mock import patch
+from unittest.mock import Mock
 
 from gateway.jobs import ProviderUnavailable
-from gateway.provider_router import CircuitBreaker, SmartRouter, LocalProvider
+from gateway.provider_router import LOCAL_PREFIX, LocalProvider, OwnerModels
+
+MESSAGES = [{'role': 'user', 'content': 'fixture'}]
+FRAME = b'{"message":{"role":"assistant","content":"one","thinking":"not emitted"},"done":false}\n'
+DONE = b'{"message":{"role":"assistant","content":" two"},"done":true,"done_reason":"stop","eval_count":2}\n'
 
 
-class FakeConnection:
-    def __init__(self, response):
-        self.response = response
-        self.requested = None
-    def request(self, method, path, body=None, headers=None): self.requested = method, path, body, headers
-    def getresponse(self): return self.response
-    def close(self): pass
-
-
-def response(status, content_type, lines):
-    raw = ('HTTP/1.1 %d OK\r\nContent-Type: %s\r\n\r\n' % (status, content_type)).encode() + b''.join(lines)
-    result = HTTPResponse(BytesIO(raw)); result.begin(); return result
+def fake(media, raw):
+    response = BytesIO(raw)
+    response.status = 200
+    response.getheader = lambda *_: media
+    connection = Mock()
+    connection.getresponse.return_value = response
+    return connection, response
 
 
 class ProviderRouterTests(unittest.TestCase):
-    def test_local_provider_validates_ndjson_and_emits_deltas(self):
-        stream = [b'{"message":{"role":"assistant","content":"hello "},"done":false}\n', b'{"message":{"role":"assistant","content":"world"},"done":true}\n']
-        fake = FakeConnection(response(200, 'application/x-ndjson', stream))
-        provider = LocalProvider('http://127.0.0.1:11434', ['local-model'], connect=lambda *args, **kwargs: fake)
-        self.assertEqual(['hello ', 'world'], list(provider.stream('local-model', [{'role': 'user', 'content': 'hi'}])))
-        self.assertEqual('/api/chat', fake.requested[1])
-        body = json.loads(fake.requested[2])
-        self.assertTrue(body['stream'])
+    def test_exact_local_endpoint_and_catalog(self):
+        for invalid in ('http://localhost:11434', 'http://127.0.0.1:65536', 'http://127.0.0.1:11434/tools', 'https://127.0.0.1:11434'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                LocalProvider(invalid, ['one'])
+        connection, response = fake('application/json', b'{"models":[{"name":"one","size":25},{"name":"two","size":30},{"name":"cloud","size":1,"remote_host":"test"}]}')
+        connector = Mock(return_value=connection)
+        local = LocalProvider('http://127.0.0.1:11434', ['one', 'cloud'], connect=connector)
+        self.assertEqual({'one'}, local.active_models())
+        connector.assert_called_once_with('127.0.0.1', 11434, timeout=20)
+        self.assertEqual(('GET', '/api/tags'), connection.request.call_args.args)
+        self.assertTrue(response.closed)
 
-    def test_local_provider_rejects_non_success_and_invalid_event(self):
-        bad_status = FakeConnection(response(503, 'application/json', [b'{}']))
-        provider = LocalProvider('http://127.0.0.1', ['m'], connect=lambda *args, **kwargs: bad_status)
-        with self.assertRaises(ProviderUnavailable): list(provider.stream('m', [{'role': 'user', 'content': 'x'}]))
-        bad_event = FakeConnection(response(200, 'application/x-ndjson', [b'{"message":{"role":"assistant","content":"x"},"done":true,"extra":1}\n']))
-        provider = LocalProvider('http://127.0.0.1', ['m'], connect=lambda *args, **kwargs: bad_event)
-        with self.assertRaises(ProviderUnavailable): list(provider.stream('m', [{'role': 'user', 'content': 'x'}]))
+    def test_stream_completion_or_fail_closed(self):
+        for tail in (DONE, b'', DONE.rstrip(), DONE.replace(b'"stop"', b'"length"')):
+            with self.subTest(tail=tail):
+                connection, response = fake('application/x-ndjson', FRAME + tail)
+                local = LocalProvider('http://127.0.0.1:11434', ['one'], connect=Mock(return_value=connection))
+                stream = local.stream('one', MESSAGES)
+                self.assertEqual('one', next(stream))
+                if tail == DONE:
+                    self.assertEqual([' two'], list(stream))
+                else:
+                    with self.assertRaises(ProviderUnavailable):
+                        next(stream)
+                self.assertTrue(response.closed)
+                connection.close.assert_called_once()
 
-    def test_router_does_not_emit_partial_primary_before_fallback(self):
-        class Adapter:
-            def __init__(self, values, failure=False): self.values, self.failure, self.calls = values, failure, 0
-            def active_models(self): return frozenset(['m'])
-            def stream(self, model, messages):
-                self.calls += 1
-                if self.failure: yield 'partial'; raise ProviderUnavailable
-                yield from self.values
-        primary, secondary = Adapter([], True), Adapter(['fallback'], False)
-        router = SmartRouter(primary, secondary, secondary_models=['m'], retries=0)
-        self.assertEqual(['fallback'], list(router.stream('m', [{'role': 'user', 'content': 'x'}])))
-        self.assertEqual(1, primary.calls)
-        self.assertEqual(1, secondary.calls)
-
-    def test_breaker_opens_and_recovers(self):
-        now = [0.0]
-        breaker = CircuitBreaker(failures=2, cooldown=10, clock=lambda: now[0])
-        breaker.failure(); self.assertTrue(breaker.available())
-        breaker.failure(); self.assertFalse(breaker.available())
-        now[0] = 10; self.assertTrue(breaker.available())
+    def test_provider_outage_does_not_replay_to_another_provider(self):
+        remote, local = Mock(), Mock()
+        remote.active_models.side_effect = ProviderUnavailable
+        local.active_models.return_value = {'one'}
+        local.generate.return_value = 'fixture answer'
+        remote.generate.side_effect = ProviderUnavailable
+        router = OwnerModels(remote, local)
+        self.assertEqual({LOCAL_PREFIX + 'one'}, router.catalog())
+        self.assertTrue(router.active(LOCAL_PREFIX + 'one'))
+        with self.assertRaises(ProviderUnavailable):
+            router.generate('one', MESSAGES)
+        local.generate.assert_not_called()
+        self.assertEqual('fixture answer', router.generate(LOCAL_PREFIX + 'one', MESSAGES))
+        local.generate.assert_called_once_with('one', MESSAGES)

@@ -41,7 +41,8 @@ abstract class VaultDatabase implements AutoCloseable {
         Context app = context.getApplicationContext();
         // Only the disposable, differently named CI fixture uses plaintext for host snapshot assertions.
         fixture = BuildConfig.APPLICATION_ID.endsWith(".fixture") && !forceEncrypted;
-        this.context = !fixture && app.isDeviceProtectedStorage() ? app.createCredentialProtectedStorageContext() : app;
+        if (!fixture && app.isDeviceProtectedStorage()) throw new SecurityException("Vault requires credential-protected app storage");
+        this.context = app;
         this.legacyName = legacyName;
         this.tables = tables.clone();
     }

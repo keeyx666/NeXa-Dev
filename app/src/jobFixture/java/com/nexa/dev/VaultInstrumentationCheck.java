@@ -19,7 +19,7 @@ final class VaultInstrumentationCheck {
     }
     private static void check(boolean value, String message) { if (!value) throw new AssertionError(message); }
     static void run(Context sourceContext) throws Exception {
-        Context context = sourceContext.getApplicationContext().createCredentialProtectedStorageContext();
+        Context context = sourceContext.getApplicationContext();
         String name = "vault-probe-" + UUID.randomUUID() + ".db";
         String sentinel = "vault-fixture-" + UUID.randomUUID();
         File old = context.getDatabasePath(name);

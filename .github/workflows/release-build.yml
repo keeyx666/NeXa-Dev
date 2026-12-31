@@ -204,7 +204,10 @@ jobs:
           RUNTIME_RESULT: ${{ needs.smoke.result }}
           SIGNED: ${{ needs.release.outputs.signed }}
         run: |
-          test "$BUILD_RESULT" = success && test "$RUNTIME_RESULT" = success
+          if [ "$BUILD_RESULT" != success ] || [ "$RUNTIME_RESULT" != success ]; then
+            echo "::error::Release build or required runtime checks did not pass"
+            exit 1
+          fi
           if [ "$SIGNED" = true ]; then
             echo '## Signed, pinned release passed API 26/35 runtime checks' >> "$GITHUB_STEP_SUMMARY"
           else

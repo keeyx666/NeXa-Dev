@@ -15,7 +15,7 @@ def hasReleaseSigning = signingValues == releaseSigning.size()
 
 android {
     namespace 'com.nexa.dev'
-    compileSdk 35
+    compileSdk 36
     defaultConfig {
         applicationId 'com.nexa.dev'
         minSdk 26

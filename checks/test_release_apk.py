@@ -44,8 +44,9 @@ class ReleaseApkTests(unittest.TestCase):
     def test_cleartext_or_backup_rejected(self):
         for flag in ('usesCleartextTraffic', 'allowBackup'):
             line = next(line for line in MANIFEST.splitlines() if 'android:' + flag in line)
+            changed = line.replace('(type 0x12)0x0', '(type 0x12)0xffffffff')
             with self.subTest(flag=flag), self.assertRaises(ValueError):
-                verify_manifest(BADGING, MANIFEST.replace(line, line.replace('0x0', '0xffffffff', 1)))
+                verify_manifest(BADGING, MANIFEST.replace(line, changed))
 
     def test_wrong_package_rejected(self):
         with self.assertRaises(ValueError):

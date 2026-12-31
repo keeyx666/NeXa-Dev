@@ -1,0 +1,20 @@
+"""Single-host WSGI behind the local TLS reverse proxy. No access/body/auth logs."""
+bind = '127.0.0.1:8000'
+workers = 1
+worker_class = 'gthread'
+threads = 8
+timeout = 110
+graceful_timeout = 110
+keepalive = 2
+max_requests = 2000
+max_requests_jitter = 200
+limit_request_line = 4094
+limit_request_fields = 32
+limit_request_field_size = 8190
+forwarded_allow_ips = '127.0.0.1,::1'
+secure_scheme_headers = {'X-FORWARDED-PROTO': 'https'}
+accesslog = None
+errorlog = '-'
+loglevel = 'warning'
+capture_output = False
+preload_app = False

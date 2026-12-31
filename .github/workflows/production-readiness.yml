@@ -1,0 +1,33 @@
+name: NeXa production readiness (read-only)
+on:
+  push:
+    branches: [mega-batch/nexa-dev-rebuild]
+    paths:
+      - '.github/workflows/production-readiness.yml'
+      - 'scripts/gateway_probe.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  https:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check fixed production DNS TLS health and anonymous denial (no credentials)
+        run: |
+          set -o pipefail
+          python scripts/gateway_probe.py | tee production-readiness.json
+      - name: Publish sanitized read-only evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-readiness-${{ github.sha }}
+          path: production-readiness.json
+          if-no-files-found: ignore
+          retention-days: 7

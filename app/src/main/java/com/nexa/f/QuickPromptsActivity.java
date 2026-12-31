@@ -146,8 +146,6 @@ public final class QuickPromptsActivity extends Activity {
     private void addPrompt(String p) {
         List<String> all = all();
         all.add(p);
-        try {
-            prefs.edit().putString("quick_prompts", new JSONArray(all).toString()).apply();
-        } catch (JSONException ignored) {}
+        prefs.edit().putString("quick_prompts", new JSONArray(all).toString()).apply();
     }
 }

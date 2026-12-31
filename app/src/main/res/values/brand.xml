@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nama aplikasi: nama brand, sama di semua bahasa. -->
+<!-- Brand NeXa Dev: nama aplikasi (non-translatable) dan warna dasar ikon adaptive. -->
 <resources>
     <string name="app_name" translatable="false">NeXa Dev</string>
+    <color name="nexa_icon_background">#101317</color>
 </resources>

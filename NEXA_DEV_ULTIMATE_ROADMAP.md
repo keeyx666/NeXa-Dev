@@ -115,3 +115,43 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 - [ ] Sebelum pengerjaan, audit source website dan DNS/hosting/CI yang aktual. Jangan menyentuh `main` atau mengubah DNS/deploy production tanpa arahan owner. Tidak menjanjikan production siap sebelum gate dan pengujian live lulus.
 
 **Kriteria selesai:** setiap batch diberi bukti test/CI dan status sesuai hasil. Signed release hanya dinyatakan siap jika provisioning key owner, signature pin, build dan runtime gate semuanya lulus; production adalah gate terpisah. Tidak ada klaim 100% kebal hacker, token/provider unlimited, atau dukungan model/media tanpa verifikasi.
+
+
+## Batch 10 — Advanced Agent, Skills & Plugins
+- [ ] Autonomous Project Engine: plan, execute, test, verify, checkpoint, resume dan rollback; Smart Debugging Engine dengan bukti regresi.
+- [ ] Skill Engine modular, registry/versioning, Prompt Studio (template, system prompt, revisi, evaluasi), Plugin Manager dan MCP lifecycle.
+- [ ] Agent Permission Center: izin granular, sandbox terisolasi, batas waktu/biaya/resource, approval aksi sensitif, kill switch, audit dan pencabutan izin. Validasi otorisasi independen dari model; jangan memberi akses secret mentah.
+- [ ] Deep Research Engine: pencarian multi-sumber, sitasi, provenance, verifikasi fakta, laporan dan ekspor.
+
+## Batch 11 — Projects, Artifacts & Knowledge Engine
+- [ ] Projects/workspace dengan file, instruksi, chat, memori, checkpoint, pencarian dan isolasi per proyek.
+- [ ] Artifacts Engine: editor, preview aman, versioning, diff, export dokumen/PDF/spreadsheet/presentasi/code dan validasi output.
+- [ ] Knowledge Base & RAG: ingestion, chunking, embedding, indexing, retrieval, sitasi, penghapusan dan reindex; akses sesuai scope.
+- [ ] Encrypted Cloud Sync: enkripsi transit/at rest, pengelolaan key, konflik versi, offline queue, recovery dan penghapusan data terverifikasi.
+
+## Batch 12 — Automation & Multi-Agent Orchestration
+- [ ] Automation Engine: jadwal, trigger, monitoring, notifikasi, pause/cancel, retry, deduplication, durable execution dan audit.
+- [ ] Multi-Agent Orchestrator: spesialis planning, coding, research, testing dan review; dependency graph, concurrency terbatas, budget, verifikasi hasil dan checkpoint bersama.
+- [ ] Owner mengendalikan izin, jadwal, scope dan batas biaya; persetujuan aksi sensitif tidak boleh dilewati oleh agent atau subagent.
+
+## Batch 13 — Global Localization & Real-Time Voice
+- [ ] Default System Language, pilihan manual persisten dan kembali ke sistem; ID/EN wajib, perluas pt-PT, pt-BR, es, fr, de, ja, ko, ar dan locale lain secara bertahap; English fallback.
+- [ ] Android resources dan web i18n, RTL, plural, format regional, aksesibilitas, teks panjang, seluruh UI/notifikasi/error; uji terjemahan sebelum aktivasi. Bahasa respons AI mengikuti percakapan atau instruksi pengguna.
+- [ ] Real-time Voice Assistant: STT/TTS streaming, interrupt, audio focus, izin mikrofon, indikator perekaman, privasi, latency dan fallback sesuai capability provider.
+
+## Batch 14 — Model Evaluation, Diagnostics & Optimization
+- [ ] AI Evaluation/Model Benchmark Lab: dataset evaluasi aman, kualitas jawaban/coding/reasoning/tool calling, TTFT, throughput, biaya, regresi dan perbandingan model yang adil; perluas Model Lab yang ada tanpa duplikasi.
+- [ ] API Playground: endpoint, schema, capability, streaming, error handling dan test fixture/live yang dibedakan; redaksi secret.
+- [ ] Self-Diagnostic Engine: health checks, crash/error diagnosis, rekomendasi perbaikan, dry-run dan verifikasi.
+- [ ] Provider Cost Optimizer: metering aktual, budget alert, routing sesuai kualitas/biaya dan kebijakan owner; jangan mengklaim unlimited provider.
+
+## Batch 15 — Advanced Owner Control, Billing & Release Management
+- [ ] NeXa Public Control Center: kelola akun, model, kebijakan, fitur, kuota, status dan maintenance melalui backend terotorisasi; pertahankan pemisahan APK/repo owner dan public.
+- [ ] Billing Control Center: atomic ledger, metering, paket/harga, QRIS merchant resmi, webhook signature, idempotency, settlement, refund, dispute, rekonsiliasi dan audit. Sandbox dahulu; aktivasi nyata hanya setelah kelayakan merchant dan persetujuan owner.
+- [ ] Feature Flag Engine: revisi, segmentasi, rollout bertahap, kill switch, rollback dan audit.
+- [ ] Release Management Center: staging, versi, CI, signer/hash/manifest, compatibility gate, rollout dan rollback; production hanya dengan approval.
+- [ ] Disaster Recovery Engine: backup terenkripsi, restore drill, recovery database/backend/config, RPO/RTO, incident runbook dan audit.
+- [ ] Semua operasi sensitif memerlukan autentikasi/otorisasi server-side dan approval sesuai risiko; AI tidak dapat menaikkan hak akses sendiri.
+
+## Aturan perluasan roadmap
+Batch 10–15 adalah target tambahan, bukan klaim implementasi. Pertahankan Batch 1–9 dan prioritaskan blocker keamanan, signing, runtime release dan production readiness. Audit HEAD, checkpoint dan CI terbaru sebelum bekerja; gunakan kembali komponen yang sudah ada. Implementasikan di branch Dev ini saja; jangan mengubah NeXa Public, main atau KeeyX tanpa instruksi terpisah. Integrasi lintas produk melalui kontrak API yang diuji, bukan penggabungan kode admin ke klien publik.

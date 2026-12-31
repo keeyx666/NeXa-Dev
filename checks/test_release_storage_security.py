@@ -16,7 +16,7 @@ class StorageSecurityContractTests(unittest.TestCase):
         self.assertEqual("@xml/backup_rules", application.attrib[ANDROID + "fullBackupContent"])
         self.assertEqual("@xml/data_extraction_rules", application.attrib[ANDROID + "dataExtractionRules"])
         exported = [child for child in application if child.attrib.get(ANDROID + "exported") == "true"]
-        self.assertEqual([".NeXaApp"], [child.attrib[ANDROID + "name"] for child in exported])
+        self.assertEqual([".ChatActivity"], [child.attrib[ANDROID + "name"] for child in exported])
         actions = {e.attrib[ANDROID + "name"] for e in exported[0].findall("intent-filter/action")}
         categories = {e.attrib[ANDROID + "name"] for e in exported[0].findall("intent-filter/category")}
         self.assertIn("android.intent.action.MAIN", actions)

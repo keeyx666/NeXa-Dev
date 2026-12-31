@@ -22,3 +22,14 @@ class SmokeHierarchyTests(unittest.TestCase):
         </hierarchy>''')
         with patch.object(smoke, 'snapshot', return_value=root):
             self.assertIs(smoke.expect('NeXa Dev'), root[3])
+
+    def test_pins_indonesian_override_after_install(self):
+        with patch.object(smoke, 'adb') as adb, \
+                patch.object(smoke.subprocess, 'run') as run:
+            smoke.pin_indonesian_locale()
+        adb.assert_any_call('shell', 'am', 'force-stop', smoke.APP)
+        run.assert_called_once()
+        args, kwargs = run.call_args
+        self.assertIn('shared_prefs/nexa_prefs.xml', args[0][-1])
+        self.assertEqual(kwargs['input'], b'<?xml version=\'1.0\' encoding=\'utf-8\' standalone=\'yes\' ?>\n'
+                         b'<map>\n    <string name="locale">id</string>\n</map>\n')

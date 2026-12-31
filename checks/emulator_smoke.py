@@ -100,6 +100,22 @@ def type_message(message):
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
 
 
+def pin_indonesian_locale():
+    """Store the app language override so labels are deterministic on CI runners.
+
+    Emulator boot is en-US and `settings put system system_locales` does not
+    re-resolve resources for an already-installed app. AppLocale reads the
+    persisted override from shared prefs, which we seed the same way the
+    archive fixture does (run-as + shared_prefs).
+    """
+    adb('shell', 'am', 'force-stop', APP)
+    xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
+           '<map>\n    <string name="locale">id</string>\n</map>\n')
+    subprocess.run(['adb', 'shell', '-T',
+                    f"run-as {APP} sh -c 'umask 077; mkdir -p shared_prefs && cat > shared_prefs/nexa_prefs.xml'"],
+                   input=xml.encode('utf-8'), check=True, capture_output=True, timeout=20)
+
+
 def launch():
     result = adb('shell', 'am', 'start', '-W', '-n', ACTIVITY)
     assert 'Status: ok' in result, result
@@ -111,11 +127,12 @@ def run(api, apk):
     assert actual_api == str(api), (api, actual_api)
     assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1', 'Expected an ephemeral CI emulator'
     adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
-    # The fixtures below assert Indonesian labels, so pin the emulator locale.
-    # GitHub runners boot in en-US, which would otherwise render English strings.
+    # The fixtures below assert Indonesian labels. GitHub runners boot in en-US
+    # and `system_locales` alone does not re-resolve resources for the already
+    # installed app, so seed the app's persisted language override after install.
     adb('shell', 'am', 'kill', APP)
-    adb('shell', 'settings', 'put', 'system', 'system_locales', 'id-ID')
     assert 'Success' in adb('install', '-r', apk, timeout=90)
+    pin_indonesian_locale()
     launch()
     expect('Mulai dari draf lokal')
     tap('Simpan offline')

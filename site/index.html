@@ -3,34 +3,127 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="NeXa — ruang kerja AI yang tenang, terukur, dan dapat dipercaya.">
+  <meta name="description" content="NeXa — ruang kerja AI yang tenang, terukur, dan dapat dipercaya: informasi produk, model, unduhan APK publik, bantuan, dan status layanan.">
   <meta name="theme-color" content="#0d1117">
+  <link rel="canonical" href="https://hainexa.com/">
+  <meta property="og:title" content="NeXa — AI, dengan arah yang jelas">
+  <meta property="og:description" content="Ruang kerja AI yang tenang, terukur, dan dapat dipercaya.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://hainexa.com/">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230d1117'/%3E%3Cpath d='M15 46V18h7l20 18V18h7v28h-7L22 28v18z' fill='%2379e5c2'/%3E%3C/svg%3E">
   <title>NeXa — AI, dengan arah yang jelas</title>
   <style>
     :root{color-scheme:dark;--bg:#0d1117;--panel:#151b23;--line:#26313b;--text:#f2f6f7;--muted:#a9b7c1;--mint:#79e5c2;--warm:#ffbc93}
-    *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% -10%,#1c3b3b 0,transparent 34rem),var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}
-    main{max-width:1080px;margin:auto;padding:28px 24px 90px}nav{display:flex;justify-content:space-between;align-items:center;gap:20px}a{color:inherit;text-decoration:none}.mark{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.02em}.mark i{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--mint);color:var(--bg);font-style:normal;font-weight:900}.quiet{color:var(--muted);font-size:.92rem}
-    .hero{max-width:760px;padding:120px 0 90px}.eyebrow{color:var(--mint);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:.78rem}h1{font-size:clamp(3rem,8vw,6.6rem);line-height:.98;letter-spacing:-.07em;margin:20px 0 28px}h1 span{color:var(--mint)}.lead{max-width:620px;color:var(--muted);font-size:1.18rem}.actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}.button{display:inline-flex;align-items:center;min-height:48px;padding:0 19px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-weight:700}.button.primary{background:var(--mint);color:var(--bg);border-color:var(--mint)}
-    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.card{padding:24px;border:1px solid var(--line);border-radius:18px;background:color-mix(in srgb,var(--panel) 85%,transparent)}.card b{display:block;margin-bottom:8px;font-size:1.06rem}.card p{margin:0;color:var(--muted)}footer{display:flex;justify-content:space-between;gap:20px;margin-top:100px;padding-top:22px;border-top:1px solid var(--line)}
-    @media(max-width:700px){main{padding:20px 18px 60px}.hero{padding:90px 0 64px}.grid{grid-template-columns:1fr}footer{display:block}.quiet{margin-top:8px}}
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(circle at 80% -10%,#1c3b3b 0,transparent 34rem),var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}
+    main{max-width:1080px;margin:auto;padding:28px 24px 90px}
+    nav{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+    a{color:inherit;text-decoration:none}
+    a:focus-visible,button:focus-visible{outline:2px solid var(--mint);outline-offset:3px;border-radius:6px}
+    .mark{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.02em}
+    .mark i{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--mint);color:var(--bg);font-style:normal;font-weight:900}
+    .quiet{color:var(--muted);font-size:.92rem}
+    .links{display:flex;gap:18px;font-size:.95rem}
+    .links a:hover{color:var(--mint)}
+    .hero{max-width:760px;padding:96px 0 72px}
+    .eyebrow{color:var(--mint);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:.78rem}
+    h1{font-size:clamp(2.6rem,7vw,5.4rem);line-height:1.02;letter-spacing:-.05em;margin:20px 0 28px}
+    h1 span{color:var(--mint)}
+    .lead{max-width:620px;color:var(--muted);font-size:1.14rem}
+    .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
+    .button{display:inline-flex;align-items:center;min-height:48px;padding:0 19px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-weight:700;cursor:pointer;font:inherit}
+    .button.primary{background:var(--mint);color:var(--bg);border-color:var(--mint)}
+    .button[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+    section{padding:44px 0 8px}
+    h2{font-size:1.5rem;letter-spacing:-.02em;margin:0 0 18px}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+    .card{padding:24px;border:1px solid var(--line);border-radius:18px;background:color-mix(in srgb,var(--panel) 85%,transparent)}
+    .card b{display:block;margin-bottom:8px;font-size:1.06rem}
+    .card p{margin:0;color:var(--muted)}
+    table{width:100%;border-collapse:collapse;font-size:.95rem}
+    th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+    th{color:var(--muted);font-weight:600}
+    .status{display:inline-flex;align-items:center;gap:8px}
+    .status i{width:9px;height:9px;border-radius:50%;background:var(--warm);font-style:normal}
+    footer{display:flex;justify-content:space-between;gap:20px;margin-top:80px;padding-top:22px;border-top:1px solid var(--line);flex-wrap:wrap}
+    @media(max-width:700px){main{padding:20px 18px 60px}.hero{padding:72px 0 48px}.grid{grid-template-columns:1fr}footer{display:block}.quiet{margin-top:8px}th,td{padding:8px 6px}}
   </style>
 </head>
 <body>
-  <main>
-    <nav><a class="mark" href="/"><i>N</i><span>NeXa</span></a><span class="quiet">AI, dengan arah yang jelas.</span></nav>
-    <section class="hero">
-      <div class="eyebrow">Hai, NeXa</div>
+  <main id="konten">
+    <nav aria-label="Navigasi utama">
+      <a class="mark" href="/" aria-label="NeXa, ke beranda"><i>N</i><span>NeXa</span></a>
+      <div class="links" role="navigation">
+        <a href="#produk">Produk</a>
+        <a href="#model">Model</a>
+        <a href="#unduh">Unduh</a>
+        <a href="#status">Status</a>
+        <a href="#bantuan">Bantuan</a>
+      </div>
+      <span class="quiet">AI, dengan arah yang jelas.</span>
+    </nav>
+
+    <header class="hero">
+      <p class="eyebrow">Hai, NeXa</p>
       <h1>Lebih sedikit kebisingan.<br><span>Lebih banyak arah.</span></h1>
       <p class="lead">NeXa sedang dibangun sebagai ruang kerja AI yang tenang, terukur, dan dapat dipercaya—untuk berpikir, menguji, dan menyelesaikan pekerjaan penting.</p>
-      <div class="actions"><a class="button primary" href="mailto:hello@hainexa.com">Hubungi kami</a><a class="button" href="https://github.com/keeyx666/NeXa-Dev">Lihat NeXa Dev</a></div>
+      <div class="actions">
+        <a class="button primary" href="#unduh">Unduh NeXa APK</a>
+        <a class="button" href="https://github.com/keeyx666/NeXa-Dev" rel="noopener">Lihat NeXa Dev</a>
+      </div>
+    </header>
+
+    <section id="produk" aria-labelledby="judul-produk">
+      <h2 id="judul-produk">Prinsip NeXa</h2>
+      <div class="grid">
+        <article class="card"><b>Jelas</b><p>Antarmuka yang membantu keputusan, bukan menambah distraksi.</p></article>
+        <article class="card"><b>Terukur</b><p>Eksperimen yang bisa diulang, dibandingkan, dan diperiksa hasilnya.</p></article>
+        <article class="card"><b>Bertanggung jawab</b><p>Kontrol, kebijakan, dan batas akses tetap berada di tempat yang benar.</p></article>
+      </div>
     </section>
-    <section class="grid" aria-label="Prinsip NeXa">
-      <article class="card"><b>Jelas</b><p>Antarmuka yang membantu keputusan, bukan menambah distraksi.</p></article>
-      <article class="card"><b>Terukur</b><p>Eksperimen yang bisa diulang, dibandingkan, dan diperiksa hasilnya.</p></article>
-      <article class="card"><b>Bertanggung jawab</b><p>Kontrol, kebijakan, dan batas akses tetap berada di tempat yang benar.</p></article>
+
+    <section id="model" aria-labelledby="judul-model">
+      <h2 id="judul-model">Model yang tersedia</h2>
+      <p class="quiet">Daftar model live akan dipublikasikan setelah verifikasi provider selesai. NeXa tidak menampilkan kemampuan model yang belum terverifikasi.</p>
+      <table aria-describedby="judul-model">
+        <caption class="quiet" style="text-align:left;padding:6px 12px">Ketersediaan model diverifikasi melalui backend; tidak ada kredensial yang dikirim ke peramban atau APK.</caption>
+        <thead><tr><th scope="col">Status</th><th scope="col">Keterangan</th></tr></thead>
+        <tbody>
+          <tr><td><span class="status"><i aria-hidden="true"></i>Belum aktif</span></td><td>Model dan kuota dipublikasikan di sini setelah gate verifikasi provider dan production lulus.</td></tr>
+        </tbody>
+      </table>
     </section>
-    <footer><strong>NeXa</strong><span class="quiet">Produk sedang disiapkan. Tidak ada kredensial yang ditanam di klien.</span></footer>
+
+    <section id="unduh" aria-labelledby="judul-unduh">
+      <h2 id="judul-unduh">Unduh APK publik</h2>
+      <p class="lead">Tautan unduhan resmi akan tersedia di sini setelah signing dan release gate NeXa lulus. Jangan pernah memasang APK dari sumber selain tautan resmi di halaman ini.</p>
+      <p><button class="button" type="button" aria-disabled="true" disabled>Belum ada rilis publik</button></p>
+      <p class="quiet">Versi APK, hash, dan catatan rilis dicantumkan saat rilis dipublikasikan.</p>
+    </section>
+
+    <section id="status" aria-labelledby="judul-status">
+      <h2 id="judul-status">Status layanan</h2>
+      <table aria-describedby="judul-status">
+        <thead><tr><th scope="col">Komponen</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+          <tr><td>Website</td><td><span class="status"><i aria-hidden="true"></i>Siap</span></td></tr>
+          <tr><td>API gateway</td><td><span class="status"><i aria-hidden="true"></i>Belum dipublikasikan</span></td></tr>
+          <tr><td>APK publik</td><td><span class="status"><i aria-hidden="true"></i>Menunggu release gate</span></td></tr>
+        </tbody>
+      </table>
+      <p class="quiet">Status dihitung dari probe gateway yang berjalan di backend; halaman ini tidak berisi rahasia apa pun.</p>
+    </section>
+
+    <section id="bantuan" aria-labelledby="judul-bantuan">
+      <h2 id="judul-bantuan">Bantuan &amp; kontak</h2>
+      <p class="lead">Ada pertanyaan, laporan keamanan, atau masukan? Hubungi kami dan kami akan meninjau.</p>
+      <p><a class="button" href="mailto:hello@hainexa.com">hello@hainexa.com</a></p>
+    </section>
+
+    <footer>
+      <strong>NeXa</strong>
+      <span class="quiet">Produk sedang disiapkan. Tidak ada kredensial yang ditanam di klien. Semua hak dilindungi.</span>
+    </footer>
   </main>
 </body>
 </html>

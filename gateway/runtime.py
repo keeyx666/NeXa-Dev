@@ -10,7 +10,7 @@ from .xemarux import Xemarux
 
 
 class GatewayRuntime:
-    def __init__(self, *, owner_subject, verifier, provider, jobs):
+    def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None):
         self.owner_subject = owner_subject
         self.verifier = verifier
         self.provider = provider
@@ -23,10 +23,15 @@ class GatewayRuntime:
             public_allows=lambda subject, model: False,
             stream=provider.stream,
         )
-        self.application = with_health(self.gateway, jobs.path)
+        app = self.gateway
+        self.public_policy = None
+        if policy_models is not None:
+            from .public_policy import PublicPolicy, with_public_policy
+            self.public_policy = PublicPolicy(jobs, policy_models)
+            app = with_public_policy(app, self.public_policy, authorize=self._authenticate_owner)
+        self.application = with_health(app, jobs.path)
 
     def _authenticate_owner(self, token):
-        # An owner scope alone is not enough for this single-account service.
         subject = self.verifier.authenticate_owner(token)
         return subject if subject == self.owner_subject else None
 
@@ -64,15 +69,17 @@ def create_runtime(environ=None):
     models = sorted({item.strip() for item in raw_models.split(',') if item.strip()})
     if not models:
         raise RuntimeError('NEXA_APPROVED_MODELS is required')
+    flag = environ.get('NEXA_OWNER_POLICY', '0')
+    if flag not in ('0', '1'):
+        raise RuntimeError('NEXA_OWNER_POLICY must be 0 or 1')
     provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
     database = _required(environ, 'NEXA_JOBS_DB')
-    # Jobs opens separate connections. An in-memory or CWD-relative database
-    # cannot reliably be shared by the HTTP and worker processes.
     if not os.path.isabs(database):
         raise RuntimeError('NEXA_JOBS_DB must be an absolute file path')
     max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
-    return GatewayRuntime(owner_subject=owner, verifier=verifier,
-                          provider=provider, jobs=Jobs(database, max_active=max_active))
+    return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,
+                          jobs=Jobs(database, max_active=max_active),
+                          policy_models=models if flag == '1' else None)
 
 
 def create_application():

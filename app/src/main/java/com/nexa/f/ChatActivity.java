@@ -37,6 +37,12 @@ public final class ChatActivity extends Activity {
 
     private interface DiskWork<T> { T run() throws JSONException; }
 
+    @Override protected void attachBaseContext(android.content.Context base) {
+        android.content.res.Configuration config = AppLocale.resolveConfiguration(
+                base, base.getResources().getConfiguration());
+        super.attachBaseContext(base.createConfigurationContext(config));
+    }
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
@@ -384,4 +390,3 @@ public final class ChatActivity extends Activity {
         super.onDestroy();
     }
 }
-

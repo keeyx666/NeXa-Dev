@@ -1,0 +1,60 @@
+name: Import NeXaF content archive
+
+on:
+  workflow_dispatch:
+    inputs:
+      archive_url:
+        description: URL of the verified NeXaF content archive (tar.gz)
+        required: true
+      archive_sha256:
+        description: Expected SHA-256 of the archive
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: NeXa-Dev-Final
+          persist-credentials: false
+      - name: Download and verify archive
+        run: |
+          set -euo pipefail
+          url='${{ inputs.archive_url }}'
+          expected='${{ inputs.archive_sha256 }}'
+          case "$url" in
+            https://files.catbox.moe/*|https://0x0.st/*|https://paste.rs/*) ;;
+            *) echo "refusing untrusted host" >&2; exit 1 ;;
+          esac
+          curl -fsSL --max-time 300 -o content.tar.gz "$url"
+          echo "$expected  content.tar.gz" | sha256sum -c -
+      - name: Extract into staging directory
+        run: |
+          set -euo pipefail
+          mkdir -p stage
+          tar -xzf content.tar.gz -C stage
+          find stage -type f | head -20
+          echo "files: $(find stage -type f | wc -l)"
+      - name: Verify every staged file is plain text
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' f; do
+            if grep -qU $'\0' "$f"; then echo "binary file: $f" >&2; exit 1; fi
+          done < <(find stage -type f -print0)
+          echo "all staged files are text"
+      - name: Apply staged content to the branch
+        run: |
+          set -euo pipefail
+          git config user.name 'KeeyX'
+          git config user.email 'yfebriyawan@gmail.com'
+          rsync -a --delete stage/ ./
+          rm -rf stage content.tar.gz
+          git add -A
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "chore: import NeXaF content (verified archive)"
+          git push "https://x-access-token:\${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:NeXa-Dev-Final

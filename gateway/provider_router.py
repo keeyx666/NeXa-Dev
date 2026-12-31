@@ -55,7 +55,11 @@ class LocalProvider:
             raw = response.read(limit + 1)
             if len(raw) > limit:
                 raise ProviderUnavailable
-            rows = strict_json(raw)['models']
+            try:
+                data = strict_json(raw)
+                rows = data['models']
+            except (KeyError, TypeError, ValueError, RecursionError):
+                raise ProviderUnavailable from None
             if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
                 raise ProviderUnavailable
             return frozenset(row['name'] for row in rows if isinstance(row.get('name'), str)
@@ -78,7 +82,10 @@ class LocalProvider:
                 if (monotonic() >= deadline or not line.endswith(b'\n') or len(line) > _EVENT_MAX
                         or used > 4 * 1024 * 1024):
                     raise ProviderUnavailable
-                event = strict_json(line)
+                try:
+                    event = strict_json(line)
+                except (ValueError, RecursionError):
+                    raise ProviderUnavailable from None
                 if (not isinstance(event, dict) or 'error' in event or event.get('remote_model')
                         or event.get('remote_host') or type(event.get('done')) is not bool):
                     raise ProviderUnavailable
@@ -134,7 +141,12 @@ class OwnerModels:
 
     def active(self, model):
         adapter, native = self._route(model)
-        return adapter is not None and native in adapter.active_models()
+        if adapter is None:
+            return False
+        try:
+            return native in adapter.active_models()
+        except (ProviderUnavailable, ProviderRateLimited):
+            return False
 
     def stream(self, model, messages):
         adapter, native = self._route(model)

@@ -32,6 +32,14 @@ class ProviderRouterTests(unittest.TestCase):
         self.assertEqual(('GET', '/api/tags'), connection.request.call_args.args)
         self.assertTrue(response.closed)
 
+    def test_local_provider_malformed_catalog_is_unavailable(self):
+        for raw in (b'{}', b'{"models":null}', b'{"models":[{"name":"one"}]}', b'{bad}\n'):
+            connection, response = fake('application/json', raw)
+            with self.subTest(raw=raw):
+                with self.assertRaises(ProviderUnavailable):
+                    LocalProvider('http://127.0.0.1:11434', ['one'], connect=Mock(return_value=connection)).active_models()
+                self.assertTrue(response.closed)
+
     def test_stream_completion_or_fail_closed(self):
         for tail in (DONE, b'', DONE.rstrip(), DONE.replace(b'"stop"', b'"length"')):
             with self.subTest(tail=tail):

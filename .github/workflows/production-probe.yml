@@ -10,7 +10,8 @@ permissions:
   contents: read
 concurrency:
   group: nexa-production-probe-${{ github.ref }}
-  cancel-in-progress: false\njobs:
+  cancel-in-progress: false
+jobs:
   probe:
     name: Verify fixed-host DNS TLS health and anonymous denial
     runs-on: ubuntu-24.04
@@ -18,7 +19,8 @@ concurrency:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false\n      - uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Run fixed-host HTTPS gate and persist evidence before exit

@@ -3,6 +3,7 @@ package com.nexa.dev;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.Bundle;
@@ -12,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.UUID;
 
-/** Included only in the isolated fixture APK; never in debug/release com.nexa.dev. */
+/** Only in isolated fixture APK, not in normal debug/release com.nexa.dev. */
 public final class BackupInstrumentation extends Instrumentation {
     private static void check(boolean value, String message) {
         if (!value) throw new AssertionError(message);
@@ -40,10 +41,14 @@ public final class BackupInstrumentation extends Instrumentation {
     }
 
     private void exercise() throws Exception {
-        Context context = getTargetContext().createDeviceProtectedStorageContext();
+        Context protectedStorage = getTargetContext().createDeviceProtectedStorageContext();
+        // Preserve DE storage even when ChatArchive asks for the application context.
+        Context context = new ContextWrapper(protectedStorage) {
+            @Override public Context getApplicationContext() { return this; }
+        };
         check(context.getPackageName().equals("com.nexa.dev.fixture"), "Fixture package required");
-        check(context.getApplicationInfo().dataDir.contains("com.nexa.dev.fixture"), "Fixture storage required");
-        // Device-protected fixture storage is separate from normal smoke history.
+        check(context.isDeviceProtectedStorage(), "Separate device-protected fixture storage required");
+        check(context.getDatabasePath("nexa_chat.db").getPath().startsWith("/data/user_de/"), "Wrong fixture database path");
         context.deleteDatabase("nexa_chat.db");
         ChatArchive archive = new ChatArchive(context);
         try {
@@ -85,7 +90,9 @@ public final class BackupInstrumentation extends Instrumentation {
             reject(archive, encode(raw.replace("\"status\":\"complete\"", "\"status\":\"invalid\"")), 90, 424, selected);
             reject(archive, encode("{\"nested\":{\"x\":{}}}\n"), 90, 424, selected);
             reject(archive, new byte[]{(byte) 0xc3, 0x28, 0x0a}, 90, 424, selected);
-            reject(archive, encode("x".repeat(600001) + "\n"), 90, 424, selected);
+            char[] large = new char[600002];
+            Arrays.fill(large, 'x'); large[large.length - 1] = '\n';
+            reject(archive, encode(new String(large)), 90, 424, selected);
             check(ChatBackup.importArchive(archive, new ByteArrayInputStream(data)) == 45, "Retry after invalid import failed");
             check(count(db, "sessions") == 135 && count(db, "messages") == 636, "Second additive import failed");
         } finally { archive.close(); }

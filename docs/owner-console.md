@@ -1,10 +1,9 @@
 # NeXa Dev Owner Console
 
-NeXa Dev menyediakan ruang kerja lokal dan akses **baca saja** ke katalog gateway. Tetap terpisah dari Nexa publik.
+- **Catalog → Ambil katalog gateway** membaca `GET /v1/models` dengan sesi owner. Hanya ID model aktif yang diizinkan gateway ditampilkan. Tidak ada mutasi, redirect, atau penyimpanan token dan hasil katalog.
+- **Overview → Kelola kebijakan server** membaca dan mengedit daftar ID model, subjek akun yang sudah dikenal sistem autentikasi, serta flag `chat`, `attachments`, dan `workspaces` untuk Nexa publik. Daftar bukan tempat memasukkan email, kata sandi, atau kredensial. Perubahan dan rollback perlu konfirmasi. **Audit server** memuat jejak revisi dari gateway; menu **Audit trail** biasa tetap jejak lokal.
+- **Feature flags** di navigasi utama tetap draft lokal; toggle tersebut tidak mengubah server.
 
-- **Overview**: batas antara kontrol server dan state lokal.
-- **Catalog** → **Ambil katalog gateway**: masukkan token sesi owner (bukan API key provider), lalu tekan **Ambil katalog**. Aplikasi membaca `GET /v1/models` dari origin yang ditetapkan saat build. Hanya ID model aktif yang diizinkan gateway ditampilkan. Token dan hasil katalog tidak disimpan, tidak ada redirect, dan tidak ada mutasi. Jika sesi ditolak, masukkan sesi owner aktif; tidak ada retry otomatis.
-- **Feature flags**: draft lokal untuk menyiapkan rollout, bukan konfigurasi gateway.
-- **Audit trail**: maksimal 100 tindakan lokal terbaru; bukan audit server.
+API kebijakan nonaktif secara default. Lihat [cara menguji gateway staging](remote-policy.md). Pada kegagalan koneksi setelah penerapan, muat ulang revisi dan tinjau audit; aplikasi tidak mengulang mutasi secara otomatis. Sesi tidak dipertahankan setelah dialog ditutup atau aplikasi ditinggalkan. APK normal memakai HTTPS `api.hainexa.com`; APK fixture menggunakan loopback.
 
-Build debug/release biasa hanya menggunakan HTTPS `api.hainexa.com`; varian fixture memakai loopback. Infrastruktur staging/live dan penerbit sesi yang tepercaya tetap harus disiapkan. Mutasi model, fitur, dan akses Nexa publik masih memerlukan otorisasi server, audit, dan rollback sebelum dapat digunakan.
+Kebijakan bisa disimpan melalui API yang diaktifkan tetapi **belum diterapkan ke layanan inferensi publik**. Belum ada deployment staging/live atau penerbit sesi owner terhubung pada batch ini.

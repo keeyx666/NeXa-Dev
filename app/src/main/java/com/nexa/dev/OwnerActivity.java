@@ -19,12 +19,12 @@ import org.json.JSONObject;
 import java.text.DateFormat;
 import java.util.Date;
 
-/** Draft workspace with explicitly read-only access to the owner gateway catalog. */
+/** Local drafts and explicitly selected controls for the owner gateway. */
 public final class OwnerActivity extends Activity {
     private static final int BG = 0xff101317, SURFACE = 0xff191f26, LINE = 0xff34424a;
     private static final int TEXT = 0xfff3f6f7, MUTED = 0xffb1bcc6, MINT = 0xff79e5c2, WARN = 0xffffbc93;
     private SharedPreferences preferences;
-    private AlertDialog catalogDialog;
+    private AlertDialog gatewayDialog;
     private int page;
     private String notice = "";
 
@@ -41,9 +41,9 @@ public final class OwnerActivity extends Activity {
     }
 
     @Override protected void onStop() {
-        if (catalogDialog != null) {
-            catalogDialog.dismiss();
-            catalogDialog = null;
+        if (gatewayDialog != null) {
+            gatewayDialog.dismiss();
+            gatewayDialog = null;
         }
         super.onStop();
     }
@@ -69,7 +69,7 @@ public final class OwnerActivity extends Activity {
         LinearLayout root = layout(false); root.setBackgroundColor(BG);
         root.setOnApplyWindowInsetsListener((v, insets) -> { v.setPadding(insets.getSystemWindowInsetLeft() + dp(18), insets.getSystemWindowInsetTop() + dp(8), insets.getSystemWindowInsetRight() + dp(18), insets.getSystemWindowInsetBottom() + dp(8)); return insets; });
         heading(root, "NeXa Dev", 24);
-        text(root, "OWNER CONSOLE  ·  DRAFT LOKAL", 13, MINT);
+        text(root, "OWNER CONSOLE", 13, MINT);
         if (!notice.isEmpty()) { TextView n = text(root, notice, 14, WARN); n.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); }
         LinearLayout actions = layout(true); root.addView(actions, new LinearLayout.LayoutParams(-1, -2));
         Button chat = new Button(this); chat.setAllCaps(false); chat.setText("Chat"); chat.setTextColor(TEXT); chat.setBackground(shape(SURFACE, 12, LINE)); chat.setOnClickListener(v -> finish()); actions.addView(chat, new LinearLayout.LayoutParams(0, -2, 1));
@@ -89,7 +89,8 @@ public final class OwnerActivity extends Activity {
     }
 
     private void overview(LinearLayout body) {
-        card(body, "Batas kontrol", "Perubahan fitur dan izin hanya draft lokal. Tidak ada mutasi produksi dari layar ini.", WARN);
+        card(body, "Batas kontrol", "Kebijakan server dikelola terpisah dari draft lokal dan tidak mengaktifkan inferensi publik.", WARN);
+        button(body, "Kelola kebijakan server", true, () -> gatewayDialog = OwnerPolicyDialog.open(this));
         card(body, "Gateway", "Katalog dapat dibaca dengan sesi owner. Kredensial provider tidak dimasukkan ke APK.", MINT);
         card(body, "Model Lab", "Perbandingan fixture offline dapat diulang. Hasil sintetis bukan penilaian model produksi.", MINT);
         card(body, "State lokal", "Draft fitur dan audit tersimpan di perangkat. Menghapus data aplikasi menghapus keduanya.", MUTED);
@@ -100,7 +101,7 @@ public final class OwnerActivity extends Activity {
     private void catalog(LinearLayout body) {
         card(body, "Katalog server", "Lihat ID model aktif yang diizinkan gateway. Tindakan ini tidak mengubah konfigurasi.", MINT);
         card(body, "Sumber gateway", BuildConfig.JOB_ORIGIN + "/v1/models", MUTED);
-        button(body, "Ambil katalog gateway", true, () -> catalogDialog = OwnerCatalog.open(this));
+        button(body, "Ambil katalog gateway", true, () -> gatewayDialog = OwnerCatalog.open(this));
         button(body, "Hapus draft katalog", false, () -> new AlertDialog.Builder(this).setTitle("Hapus draft lokal?").setMessage("Ini hanya menghapus metadata katalog lokal. Tidak mengubah produksi.").setNegativeButton("Batal", null).setPositiveButton("Hapus", (d, w) -> { preferences.edit().remove("catalog").apply(); record("catalog_draft_cleared"); notice = "Draft katalog lokal dihapus."; render(); }).show());
     }
 

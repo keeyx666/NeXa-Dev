@@ -1,4 +1,4 @@
-"""Run native chat/Studio archive regression and plaintext consent in fixture only."""
+"""Run native archive regressions and legacy consent in the disposable fixture."""
 import argparse
 import emulator_smoke as ui
 
@@ -12,6 +12,7 @@ def run(api):
         for instrumentation, marker in (
             ('BackupInstrumentation', 'backup_fixture=PASS roundtrip rollback utf8 size pending additive cold-reopen'),
             ('StudioBackupInstrumentation', 'studio_backup_fixture=PASS roundtrip rollback isolation utf8 limits interrupted additive cold-reopen'),
+            ('PortableBackupInstrumentation', 'portable_backup_fixture=PASS roundtrip multi-chunk rollback wrong-password truncation cold-reopen'),
         ):
             result = ui.adb('shell', 'am', 'instrument', '-w', APP + '/com.nexa.dev.' + instrumentation, timeout=120)
             print(result, flush=True)
@@ -21,17 +22,19 @@ def run(api):
         ui.launch()
         ui.tap('Arsip')
         ui.expect('Arsip NeXa Dev')
+        ui.expect('Ekspor riwayat terenkripsi', scroll=True)
         ui.tap('Ekspor riwayat', scroll=True)
         ui.expect('Ekspor teks chat?')
         ui.tap('Batal', clazz='android.widget.Button')
         ui.expect('Arsip NeXa Dev')
+        ui.expect('Ekspor Studio terenkripsi', scroll=True)
         ui.tap('Ekspor Studio', scroll=True)
         ui.expect('Ekspor teks Studio?')
         ui.tap('Batal', clazz='android.widget.Button')
         ui.expect('Arsip NeXa Dev')
         ui.tap('Kembali ke chat')
         ui.expect('NeXa Dev')
-        print('PASS: chat and Studio backup screens, separate plaintext consent and safe cancellation', flush=True)
+        print('PASS: encrypted archive controls, legacy consent and safe cancellation', flush=True)
     except Exception:
         ui.capture_failure()
         raise

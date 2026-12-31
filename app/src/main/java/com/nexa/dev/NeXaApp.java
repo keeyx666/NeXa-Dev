@@ -45,16 +45,13 @@ import java.util.concurrent.Executors;
  */
 public final class NeXaApp extends Activity {
 
-    // --- Palet orisional NeXa: malam biru-ungu dengan aksen amber ---
     private static final int C_BG       = 0xFF0B0E14;
     private static final int C_PANEL    = 0xFF141926;
     private static final int C_PANEL_2  = 0xFF1B2233;
-    private static final int C_LINE     = 0xFF2A3348;
     private static final int C_TEXT     = 0xFFF2F4F8;
     private static final int C_MUTED    = 0xFF8E99AE;
     private static final int C_ACCENT   = 0xFFF5B85C;
     private static final int C_ACCENT_2 = 0xFF6FA8FF;
-    private static final int C_DANGER   = 0xFFE57373;
     private static final int C_BUBBLE   = 0xFF1A2130;
 
     private static final String PREFS = "nexa_prefs";
@@ -65,7 +62,7 @@ public final class NeXaApp extends Activity {
     private SharedPreferences prefs;
     private ProviderStore providers;
     private ConversationStore conversations;
-    private JSONObject activeProvider;   // null = Mode Demo (offline)
+    private JSONObject activeProvider;
     private JSONObject activeConversation;
     private int screen = SCREEN_HOME;
     private String providerQuery = "";
@@ -93,8 +90,6 @@ public final class NeXaApp extends Activity {
         io.shutdownNow();
         super.onDestroy();
     }
-
-    // ============================ UTILITAS TAMPILAN ============================
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -146,8 +141,6 @@ public final class NeXaApp extends Activity {
         parent.addView(b, lp);
     }
 
-    // ============================ RENDER ============================
-
     private void render() {
         LinearLayout root = col();
         root.setBackgroundColor(C_BG);
@@ -186,8 +179,6 @@ public final class NeXaApp extends Activity {
         root.addView(bar);
     }
 
-    // ============================ BERANDA ============================
-
     private void renderHome(LinearLayout root) {
         ScrollView scroll = new ScrollView(this);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -199,10 +190,14 @@ public final class NeXaApp extends Activity {
         text(body, "Ruang kerja AI kamu, dengan arah yang jelas.", 15, C_MUTED, false);
         spacer(body, 10);
 
-        String note = activeProvider == null
-                ? "Mode Demo aktif: jawaban contoh offline. Tambahkan provider untuk obrolan sungguhan."
-                : "Provider aktif: " + activeProvider.optString("name", "?")
-                        + (activeProvider.optString("model", "").isEmpty() ? "" : " \u00b7 " + activeProvider.optString("model", ""));
+        String note;
+        if (activeProvider == null) {
+            note = "Mode Demo aktif: jawaban contoh offline. Tambahkan provider untuk obrolan sungguhan.";
+        } else {
+            String model = activeProvider.optString("model", "");
+            note = "Provider aktif: " + activeProvider.optString("name", "?")
+                    + (model.isEmpty() ? "" : " \u00b7 " + model);
+        }
         text(body, note, 14, activeProvider == null ? C_MUTED : C_ACCENT_2, false);
 
         spacer(body, 12);
@@ -236,8 +231,6 @@ public final class NeXaApp extends Activity {
         }
     }
 
-    // ============================ OBROLAN ============================
-
     private void renderChat(LinearLayout root) {
         LinearLayout head = col();
         head.setPadding(dp(20), dp(16), dp(20), dp(8));
@@ -250,8 +243,12 @@ public final class NeXaApp extends Activity {
         head.addView(back);
         String title = activeConversation != null ? activeConversation.optString("title", "Percakapan") : "Percakapan baru";
         text(head, title, 22, C_TEXT, true);
-        String who = activeProvider == null ? "Mode Demo (offline)"
-                : activeProvider.optString("name", "?") + " \u00b7 " + activeProvider.optString("model", "model belum dipilih"));
+        String who;
+        if (activeProvider == null) {
+            who = "Mode Demo (offline)";
+        } else {
+            who = activeProvider.optString("name", "?") + " \u00b7 " + activeProvider.optString("model", "model belum dipilih");
+        }
         text(head, who, 13, C_MUTED, false);
         root.addView(head);
 
@@ -275,8 +272,8 @@ public final class NeXaApp extends Activity {
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
                 blp.setMargins(0, dp(5), 0, dp(5));
                 body.addView(bubble, blp);
-                text(bubble, user ? "Kamu" : (activeProvider == null ? "NeXa" : activeProvider.optString("name", "NeXa")),
-                        12, user ? C_ACCENT_2 : C_ACCENT, true);
+                String sender = user ? "Kamu" : (activeProvider == null ? "NeXa" : activeProvider.optString("name", "NeXa"));
+                text(bubble, sender, 12, user ? C_ACCENT_2 : C_ACCENT, true);
                 TextView content = text(bubble, m.optString("content", ""), 16, C_TEXT, false);
                 content.setTextIsSelectable(true);
             }
@@ -306,7 +303,7 @@ public final class NeXaApp extends Activity {
     }
 
     private void send(EditText input) {
-        String content = input.getText().toString().trim();
+        final String content = input.getText().toString().trim();
         if (content.isEmpty()) return;
         if (activeConversation == null) activeConversation = conversations.startNew();
         final JSONObject conv = activeConversation;
@@ -317,23 +314,25 @@ public final class NeXaApp extends Activity {
         io.execute(() -> {
             String reply;
             if (activeProvider == null || activeProvider.optString("baseUrl", "").isEmpty()) {
-                reply = demoReply(content, activeProvider);
+                reply = demoReply(content);
             } else {
-                reply = askRemote(conv, content);
+                reply = askRemote(conv);
             }
             final String finalReply = reply;
-            runOnUiThread(() -> { conversations.append(conv, "assistant", finalReply); if (screen == SCREEN_CHAT) render(); });
+            runOnUiThread(() -> {
+                conversations.append(conv, "assistant", finalReply);
+                if (screen == SCREEN_CHAT) render();
+            });
         });
     }
 
-    private String demoReply(String question, JSONObject provider) {
-        String name = provider == null ? "Mode Demo" : provider.optString("name", "Provider");
-        return "(" + name + ") Ini jawaban contoh dari NeXa untuk: \"" + question + "\". "
+    private String demoReply(String question) {
+        return "(Mode Demo) Ini jawaban contoh dari NeXa untuk: \"" + question + "\". "
                 + "Tambahkan provider AI sungguhan lewat halaman Kelola Provider untuk obrolan nyata.";
     }
 
-    /** Panggilan nyata ke provider OpenAI-compatible. Berjalan di background thread. */
-    private String askRemote(JSONObject conv, String question) {
+    private String askRemote(JSONObject conv) {
+        HttpURLConnection conn = null;
         try {
             JSONArray history = new JSONArray();
             JSONArray msgs = conv.optJSONArray("messages");
@@ -344,16 +343,21 @@ public final class NeXaApp extends Activity {
                     if (m == null) continue;
                     String role = m.optString("role");
                     if ("user".equals(role) || "assistant".equals(role)) {
-                        history.put(new JSONObject().put("role", role).put("content", m.optString("content", "")));
+                        JSONObject item = new JSONObject();
+                        item.put("role", role);
+                        item.put("content", m.optString("content", ""));
+                        history.put(item);
                     }
                 }
             }
-            JSONObject body = new JSONObject()
-                    .put("model", activeProvider.optString("model", "default"))
-                    .put("messages", history)
-                    .put("stream", false);
-            URL url = new URL(trimSlash(activeProvider.optString("baseUrl", "")) + "/chat/completions");
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            JSONObject body = new JSONObject();
+            body.put("model", activeProvider.optString("model", "default"));
+            body.put("messages", history);
+            body.put("stream", false);
+            String base = activeProvider.optString("baseUrl", "");
+            if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+            URL url = new URL(base + "/chat/completions");
+            conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(20000);
             conn.setReadTimeout(90000);
@@ -361,16 +365,16 @@ public final class NeXaApp extends Activity {
             conn.setRequestProperty("Content-Type", "application/json");
             String apiKey = activeProvider.optString("apiKey", "");
             if (!apiKey.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + apiKey);
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
-            }
+            OutputStream os = conn.getOutputStream();
+            os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            os.close();
             int code = conn.getResponseCode();
             StringBuilder sb = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(
-                    code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = r.readLine()) != null) sb.append(line);
-            }
+            BufferedReader r = new BufferedReader(new InputStreamReader(
+                    code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(), StandardCharsets.UTF_8));
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+            r.close();
             if (code < 200 || code >= 300) {
                 return "Provider menolak permintaan (HTTP " + code + "). Periksa endpoint dan kunci API di halaman Provider.";
             }
@@ -383,14 +387,10 @@ public final class NeXaApp extends Activity {
             return "(respons tidak terbaca)";
         } catch (Exception e) {
             return "Gagal terhubung ke provider: " + e.getMessage();
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
-
-    private String trimSlash(String s) {
-        return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
-    }
-
-    // ============================ PROVIDER ============================
 
     private void renderProviders(LinearLayout root) {
         header(root, "Provider AI", "Tambah dan kelola sumber kecerdasan NeXa.", () -> navigate(SCREEN_HOME));
@@ -407,7 +407,7 @@ public final class NeXaApp extends Activity {
         paint(search, C_PANEL, 14);
         search.setPadding(dp(14), dp(8), dp(14), dp(8));
         body.addView(search, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout list = col();
+        final LinearLayout list = col();
         body.addView(list, new LinearLayout.LayoutParams(-1, -2));
         renderProviderList(list);
         search.addTextChangedListener(new TextWatcher() {
@@ -429,7 +429,7 @@ public final class NeXaApp extends Activity {
         list.removeAllViews();
         int shown = 0;
         for (JSONObject p : providers.all()) {
-            String name = p.optString("name", "");
+            final String name = p.optString("name", "");
             if (!providerQuery.isEmpty() && !name.toLowerCase(Locale.ROOT).contains(providerQuery)) continue;
             final JSONObject cp = p;
             shown++;
@@ -441,7 +441,8 @@ public final class NeXaApp extends Activity {
             list.addView(card, clp);
             boolean isActive = activeProvider != null && activeProvider.optString("id").equals(cp.optString("id"));
             text(card, name + (isActive ? "  \u00b7  aktif" : ""), 17, isActive ? C_ACCENT : C_TEXT, true);
-            text(card, cp.optString("baseUrl", "") + "  \u00b7  " + (cp.optJSONArray("models") == null ? 0 : cp.optJSONArray("models").length()) + " model", 13, C_MUTED, false);
+            int modelCount = cp.optJSONArray("models") == null ? 0 : cp.optJSONArray("models").length();
+            text(card, cp.optString("baseUrl", "") + "  \u00b7  " + modelCount + " model", 13, C_MUTED, false);
             LinearLayout row = col();
             row.setOrientation(LinearLayout.HORIZONTAL);
             card.addView(row);
@@ -471,7 +472,7 @@ public final class NeXaApp extends Activity {
     }
 
     private void renderEditor(LinearLayout root) {
-        boolean isEdit = editingProvider != null;
+        final boolean isEdit = editingProvider != null;
         header(root, isEdit ? "Ubah Provider" : "Tambah Provider", "Konfigurasi endpoint dan kunci akses.", () -> navigate(SCREEN_PROVIDERS));
         ScrollView scroll = new ScrollView(this);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -521,8 +522,6 @@ public final class NeXaApp extends Activity {
         return e;
     }
 
-    // ============================ MODE & MODEL ============================
-
     private void renderModels(LinearLayout root) {
         header(root, "Mode & Model", "Atur model aktif NeXa.", () -> navigate(SCREEN_HOME));
         ScrollView scroll = new ScrollView(this);
@@ -536,61 +535,66 @@ public final class NeXaApp extends Activity {
             text(body, "Mode Demo (offline). Tambahkan provider untuk memakai model sungguhan.", 14, C_MUTED, false);
             spacer(body, 6);
             button(body, "Kelola Provider", true, () -> navigate(SCREEN_PROVIDERS));
-        } else {
-            text(body, activeProvider.optString("name", "?"), 16, C_ACCENT_2, true);
-            text(body, activeProvider.optString("baseUrl", ""), 13, C_MUTED, false);
-            spacer(body, 6);
-            text(body, "Muat daftar model", 16, C_TEXT, true);
-            text(body, "Tarik daftar model dari endpoint provider (OpenAI-compatible).", 13, C_MUTED, false);
-            spacer(body, 6);
-            LinearLayout row = col();
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            body.addView(row);
-            button(row, "Muat Model", true, () -> fetchModels());
-            JSONArray models = activeProvider.optJSONArray("models");
-            if (models != null) {
-                for (int i = 0; i < models.length(); i++) {
-                    final String m = models.optString(i);
-                    boolean selected = m.equals(activeProvider.optString("model", ""));
-                    LinearLayout card = col();
-                    paint(card, selected ? C_PANEL_2 : C_PANEL, 14);
-                    card.setPadding(dp(14), dp(10), dp(14), dp(10));
-                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-                    clp.setMargins(0, dp(4), 0, dp(4));
-                    card.setOnClickListener(v -> {
-                        try {
-                            activeProvider.put("model", m);
-                            providers.save(activeProvider.optString("name", ""), activeProvider.optString("baseUrl", ""),
-                                    activeProvider.optString("apiKey", ""), activeProvider.optJSONArray("models"));
-                            activeProvider = providers.find(activeProvider.optString("id"));
-                        } catch (JSONException ignored) {}
-                        navigate(SCREEN_MODELS);
-                    });
-                    body.addView(card, clp);
-                    text(card, (selected ? "\u2713 " : "") + m, 15, selected ? C_ACCENT : C_TEXT, selected);
-                }
-            } else {
-                text(body, "Belum ada model. Muat daftar model dari provider.", 14, C_MUTED, false);
-            }
+            return;
         }
+        text(body, activeProvider.optString("name", "?"), 16, C_ACCENT_2, true);
+        text(body, activeProvider.optString("baseUrl", ""), 13, C_MUTED, false);
+        spacer(body, 6);
+        text(body, "Muat daftar model", 16, C_TEXT, true);
+        text(body, "Tarik daftar model dari endpoint provider (OpenAI-compatible).", 13, C_MUTED, false);
+        spacer(body, 6);
+        LinearLayout row = col();
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(row);
+        button(row, "Muat Model", true, this::fetchModels);
+        JSONArray models = activeProvider.optJSONArray("models");
+        if (models == null) {
+            text(body, "Belum ada model. Muat daftar model dari provider.", 14, C_MUTED, false);
+            return;
+        }
+        for (int i = 0; i < models.length(); i++) {
+            final String m = models.optString(i);
+            boolean selected = m.equals(activeProvider.optString("model", ""));
+            LinearLayout card = col();
+            paint(card, selected ? C_PANEL_2 : C_PANEL, 14);
+            card.setPadding(dp(14), dp(10), dp(14), dp(10));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+            clp.setMargins(0, dp(4), 0, dp(4));
+            card.setOnClickListener(v -> selectModel(m));
+            body.addView(card, clp);
+            text(card, (selected ? "\u2713 " : "") + m, 15, selected ? C_ACCENT : C_TEXT, selected);
+        }
+    }
+
+    private void selectModel(String m) {
+        try {
+            activeProvider.put("model", m);
+            JSONObject saved = providers.save(activeProvider.optString("name", ""), activeProvider.optString("baseUrl", ""),
+                    activeProvider.optString("apiKey", ""), activeProvider.optJSONArray("models"));
+            if (saved != null) activeProvider = saved;
+        } catch (JSONException ignored) {}
+        navigate(SCREEN_MODELS);
     }
 
     private void fetchModels() {
         final JSONObject p = activeProvider;
         io.execute(() -> {
+            HttpURLConnection conn = null;
             try {
-                URL url = new URL(trimSlash(p.optString("baseUrl", "")) + "/models");
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                String base = p.optString("baseUrl", "");
+                if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+                URL url = new URL(base + "/models");
+                conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
                 conn.setConnectTimeout(20000);
                 conn.setReadTimeout(40000);
                 String apiKey = p.optString("apiKey", "");
                 if (!apiKey.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + apiKey);
                 StringBuilder sb = new StringBuilder();
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = r.readLine()) != null) sb.append(line);
-                }
+                BufferedReader r = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+                r.close();
                 JSONObject json = new JSONObject(sb.toString());
                 JSONArray data = json.optJSONArray("data");
                 JSONArray models = new JSONArray();
@@ -603,16 +607,17 @@ public final class NeXaApp extends Activity {
                 runOnUiThread(() -> {
                     JSONObject fresh = providers.find(p.optString("id"));
                     if (fresh != null) {
-                        try {
-                            fresh.put("models", models);
-                        } catch (JSONException ignored) {}
-                        providers.save(fresh.optString("name", ""), fresh.optString("baseUrl", ""), fresh.optString("apiKey", ""), models);
-                        activeProvider = providers.find(p.optString("id"));
+                        JSONObject saved = providers.save(fresh.optString("name", ""), fresh.optString("baseUrl", ""),
+                                fresh.optString("apiKey", ""), models);
+                        if (saved != null) activeProvider = saved;
                     }
                     navigate(SCREEN_MODELS);
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> toast("Gagal memuat model: " + e.getMessage()));
+                final String message = e.getMessage();
+                runOnUiThread(() -> toast("Gagal memuat model: " + message));
+            } finally {
+                if (conn != null) conn.disconnect();
             }
         });
     }
@@ -620,8 +625,6 @@ public final class NeXaApp extends Activity {
     private void toast(String msg) {
         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
     }
-
-    // ============================ PENYIMPANAN ============================
 
     private final class ProviderStore {
         private final SharedPreferences prefs;
@@ -653,32 +656,23 @@ public final class NeXaApp extends Activity {
 
         JSONObject save(String name, String baseUrl, String apiKey, JSONArray models) {
             List<JSONObject> all = all();
-            JSONObject p;
+            JSONObject p = new JSONObject();
             try {
-                p = new JSONObject()
-                        .put("id", UUID.randomUUID().toString())
-                        .put("name", name)
-                        .put("baseUrl", baseUrl)
-                        .put("apiKey", apiKey)
-                        .put("models", models == null ? new JSONArray() : models);
-                all = replaceByName(all, name, p);
-                writeAll(all);
+                p.put("id", UUID.randomUUID().toString());
+                p.put("name", name);
+                p.put("baseUrl", baseUrl);
+                p.put("apiKey", apiKey);
+                p.put("models", models == null ? new JSONArray() : models);
             } catch (JSONException e) { return null; }
-            return p;
-        }
-
-        private List<JSONObject> replaceByName(List<JSONObject> all, String name, JSONObject p) {
             boolean replaced = false;
             for (int i = 0; i < all.size(); i++) {
                 if (all.get(i).optString("name").equalsIgnoreCase(name)) { all.set(i, p); replaced = true; break; }
             }
             if (!replaced) all.add(p);
-            return all;
-        }
-
-        private void writeAll(List<JSONObject> all) {
-            JSONArray arr = new JSONArray(all);
-            prefs.edit().putString(KEY_PROVIDERS, arr.toString()).apply();
+            try {
+                prefs.edit().putString(KEY_PROVIDERS, new JSONArray(all).toString()).apply();
+            } catch (JSONException ignored) { return null; }
+            return p;
         }
 
         void remove(JSONObject p) {
@@ -686,7 +680,9 @@ public final class NeXaApp extends Activity {
             for (int i = 0; i < all.size(); i++) {
                 if (all.get(i).optString("id").equals(p.optString("id"))) { all.remove(i); break; }
             }
-            writeAll(all);
+            try {
+                prefs.edit().putString(KEY_PROVIDERS, new JSONArray(all).toString()).apply();
+            } catch (JSONException ignored) {}
         }
     }
 
@@ -734,10 +730,10 @@ public final class NeXaApp extends Activity {
                 if (stored == null) { stored = new JSONObject(conv.toString()); index = arr.length(); arr.put(stored); }
                 JSONArray msgs = stored.optJSONArray("messages");
                 if (msgs == null) { msgs = new JSONArray(); stored.put("messages", msgs); }
-                JSONObject m = new JSONObject()
-                        .put("role", role)
-                        .put("content", content)
-                        .put("time", System.currentTimeMillis());
+                JSONObject m = new JSONObject();
+                m.put("role", role);
+                m.put("content", content);
+                m.put("time", System.currentTimeMillis());
                 msgs.put(m);
                 stored.put("updated", System.currentTimeMillis());
                 if ("user".equals(role)) {

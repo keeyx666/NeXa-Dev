@@ -1,32 +1,30 @@
-import android.content.Context;
-import java.util.ArrayList;
+package com.nexa.dev;
+
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** RecyclerView source backed by a bounded viewport, not a bounded archive. */
+/** One bounded viewport, keyed by 64-bit database IDs. */
 final class ChatHistoryPage {
-    private final ChatHistory history;
-    private final String sessionId;
-    private final List<ChatArchive.Message> rows = new ArrayList<>();
-    private int before;
-    private boolean more = true;
+    final long first, last;
+    final boolean older, newer;
+    final JSONArray items = new JSONArray();
 
-    ChatHistoryPage(Context context, String sessionId) throws JSONException {
-        history = new ChatHistory(context);
-        this.sessionId = sessionId;
-        load();
+    ChatHistoryPage(List<ChatArchive.Message> rows, boolean older, boolean newer) throws JSONException {
+        first = rows.isEmpty() ? 0 : rows.get(0).id;
+        last = rows.isEmpty() ? 0 : rows.get(rows.size() - 1).id;
+        this.older = older;
+        this.newer = newer;
+        for (ChatArchive.Message row : rows) items.put(new JSONObject().put("localId", row.id)
+                .put("role", row.role).put("status", row.status).put("text", row.text));
     }
-    private void load() throws JSONException {
-        List<ChatArchive.Message> page = history.page(sessionId, before, ChatArchive.PAGE);
-        if (page.isEmpty()) { more = false; return; }
-        rows.addAll(0, page);
-        before = (int) page.get(0).id;
-        more = page.size() == ChatArchive.PAGE;
+
+    int partial(long id, String text) throws JSONException {
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject row = items.getJSONObject(i);
+            if (row.getLong("localId") == id) { row.put("text", text); return i; }
+        }
+        return -1;
     }
-    boolean hasEarlier() { return more; }
-    void loadEarlier() throws JSONException { if (more) load(); }
-    List<ChatArchive.Message> rows() { return rows; }
-    JSONArray context() throws JSONException { return history.context(sessionId, ""); }
 }

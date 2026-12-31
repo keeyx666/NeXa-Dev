@@ -1,25 +1,57 @@
-import android.content.Context;
+package com.nexa.dev;
+
+import android.database.Cursor;
+import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Adapter retaining ChatState's request-facing shape while the archive owns persistence. */
+/** Gateway context is independent of how much history is stored locally. */
 final class ChatHistory {
-    private final ChatArchive archive;
-    ChatHistory(Context context) { archive = new ChatArchive(context.getApplicationContext()); }
-    ChatArchive archive() { return archive; }
-    void close() { archive.close(); }
-    ChatArchive.Session current() throws JSONException { return archive.current(); }
-    List<ChatArchive.Session> sessions() { return archive.sessions(); }
-    void select(String id) throws JSONException { archive.select(id); }
-    void create() { archive.create(); }
-    void draft(String value) throws JSONException { archive.draft(value); }
-    ChatArchive.Message begin(String prompt) throws JSONException { return archive.begin(prompt); }
-    void setJob(ChatArchive.Message message, String jobId) throws JSONException { archive.setJob(message, jobId); }
-    ChatArchive.Message pending() throws JSONException { return archive.pending(); }
-    void update(long id, String status, String text) throws JSONException { archive.update(id, status, text); }
-    JSONArray context(String sessionId, String system) throws JSONException { return archive.context(sessionId, system); }
-    List<ChatArchive.Message> page(String sessionId, int before, int limit) throws JSONException { return archive.messages(sessionId, before, limit); }
-    void importLegacy(JSONObject root) throws JSONException { archive.recoverLegacy(root); }
+    private static final int CONTEXT_BYTES = 245_000;
+
+    static final class View {
+        final ChatArchive.Session session;
+        final ChatArchive.Message pending;
+        final ChatHistoryPage page;
+        View(ChatArchive db, long pivot, boolean forward) throws JSONException {
+            session = db.current();
+            pending = db.pending(session.id);
+            page = db.page(session.id, pivot, forward);
+        }
+    }
+
+    static JSONArray context(ChatArchive db, String sessionId, String prompt) throws JSONException {
+        int left = CONTEXT_BYTES - cost(prompt);
+        if (left < 0) throw new JSONException("Prompt exceeds gateway context budget");
+        List<JSONObject> recent = new ArrayList<>();
+        try (Cursor rows = db.recentContext(sessionId)) {
+            while (rows.moveToNext()) {
+                String text = rows.getString(1);
+                left -= cost(text);
+                if (left < 0) break;
+                recent.add(entry(rows.getString(0), text));
+            }
+        }
+        JSONArray out = new JSONArray();
+        for (int i = recent.size() - 1; i >= 0; i--) out.put(recent.get(i));
+        return out.put(entry("user", prompt));
+    }
+
+    private static JSONObject entry(String role, String text) throws JSONException {
+        return new JSONObject().put("role", role).put("content", text);
+    }
+
+    private static int cost(String text) {
+        // Conservative bound for both the on-wire UTF-8 body and the server's ASCII JSON.
+        int size = 64;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            size += c < 32 || c >= 127 ? 6 : c == '"' || c == '\\' || c == '/' ? 2 : 1;
+        }
+        return size;
+    }
+
+    private ChatHistory() { }
 }

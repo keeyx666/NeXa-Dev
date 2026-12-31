@@ -1,222 +1,214 @@
 package com.nexa.dev;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
-import android.database.sqlite.SQLiteStatement;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Transactional local archive. It replaces the JSON snapshot as the source of chat history. */
+/** Disk-only repository. Call from a serial I/O executor, never the UI thread. */
 final class ChatArchive extends SQLiteOpenHelper {
-    private static final String NAME = "nexa_chat.db";
-    private static final int VERSION = 1;
-    static final int PAGE = 40, MAX_TEXT = 64000, MAX_TITLE = 120;
-    private static final String META_SELECTED = "selected_session";
+    static final int MAX_TEXT = 64_000, PAGE = 40, SESSION_PAGE = 30;
+    private static final String MESSAGE_COLUMNS = "id,role,text,status,COALESCE(job_id,'')";
 
     static final class Session {
+        final long order;
         final String id, title, draft;
-        Session(String id, String title, String draft) { this.id = id; this.title = title; this.draft = draft; }
+        Session(Cursor row) {
+            order = row.getLong(0); id = row.getString(1); title = row.getString(2); draft = row.getString(3);
+        }
     }
+
     static final class Message {
         final long id;
         final String role, text, status, jobId;
-        Message(long id, String role, String text, String status, String jobId) {
-            this.id = id; this.role = role; this.text = text; this.status = status; this.jobId = jobId;
-        }
-        JSONObject json() throws JSONException {
-            JSONObject out = new JSONObject().put("role", role).put("text", text).put("status", status);
-            if (!jobId.isEmpty()) out.put("jobId", jobId);
-            return out;
+        Message(Cursor row) {
+            id = row.getLong(0); role = row.getString(1); text = row.getString(2);
+            status = row.getString(3); jobId = row.getString(4);
         }
     }
 
-    ChatArchive(Context context) { super(context, NAME, null, VERSION); }
-
-    @Override public void onConfigure(SQLiteDatabase db) {
-        db.setForeignKeyConstraintsEnabled(true);
-        db.enableWriteAheadLogging();
+    ChatArchive(Context context) {
+        // Do not use the default corruption handler, which may delete the only archive.
+        super(context.getApplicationContext(), "nexa_chat.db", null, 1, db -> { });
+        setWriteAheadLoggingEnabled(true);
     }
+
+    @Override public void onConfigure(SQLiteDatabase db) { db.setForeignKeyConstraintsEnabled(true); }
 
     @Override public void onCreate(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE sessions(id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, draft TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)");
-        db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK(role IN ('user','assistant')), text TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('complete','pending','interrupted','error')), job_id TEXT, created INTEGER NOT NULL)");
-        db.execSQL("CREATE UNIQUE INDEX messages_job ON messages(session_id, job_id) WHERE job_id IS NOT NULL");
-        db.execSQL("CREATE INDEX messages_session ON messages(session_id, id)");
-        db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)");
-        createSession(db, "Chat baru", "");
+        db.execSQL("CREATE TABLE sessions(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, title TEXT NOT NULL, draft TEXT NOT NULL)");
+        db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT, sid TEXT NOT NULL REFERENCES sessions(id), role TEXT NOT NULL CHECK(role IN ('user','assistant')), text TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('complete','pending','interrupted','error')), job_id TEXT, CHECK(role='assistant' OR (status='complete' AND job_id IS NULL)))");
+        db.execSQL("CREATE INDEX messages_session ON messages(sid,id)");
+        db.execSQL("CREATE INDEX messages_context ON messages(sid,id) WHERE status='complete'");
+        db.execSQL("CREATE UNIQUE INDEX messages_pending ON messages(sid) WHERE status='pending'");
+        db.execSQL("CREATE TABLE selection(slot INTEGER PRIMARY KEY CHECK(slot=1), sid TEXT NOT NULL REFERENCES sessions(id))");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Unsupported chat database upgrade");
+        throw new android.database.sqlite.SQLiteException("Unsupported chat database upgrade");
     }
 
-    static void validateSessionId(String id) throws JSONException {
-        if (id == null || id.isEmpty()) throw new JSONException("Invalid session ID");
-        try { UUID.fromString(id); } catch (IllegalArgumentException invalid) { throw new JSONException("Invalid session ID"); }
-    }
-    static void validateJobId(String id) throws JSONException {
-        if (id == null || id.isEmpty()) return;
-        try { if (!UUID.fromString(id).toString().equals(id)) throw new IllegalArgumentException(); }
-        catch (IllegalArgumentException invalid) { throw new JSONException("Invalid job ID"); }
-    }
-    static void validateText(String text, int limit) throws JSONException {
-        if (text == null || text.length() > limit) throw new JSONException("Text exceeds local limit");
-    }
-
-    private static long now() { return System.currentTimeMillis(); }
-    private static void createSession(SQLiteDatabase db, String title, String draft) {
-        String id = UUID.randomUUID().toString();
-        db.execSQL("INSERT INTO sessions VALUES(?,?,?,?,?)", new Object[]{id, title, draft, now(), now()});
-        db.execSQL("INSERT OR REPLACE INTO meta VALUES(?,?)", new Object[]{META_SELECTED, id});
-    }
-    private static String selectedId(SQLiteDatabase db) {
-        try (Cursor cursor = db.rawQuery("SELECT value FROM meta WHERE key=?", new String[]{META_SELECTED})) {
-            return cursor.moveToFirst() ? cursor.getString(0) : null;
-        }
-    }
-    private static Session row(Cursor cursor) { return new Session(cursor.getString(0), cursor.getString(1), cursor.getString(2)); }
-
-    Session current() throws JSONException {
-        SQLiteDatabase db = getReadableDatabase();
-        String id = selectedId(db);
-        if (id == null) throw new JSONException("No selected session");
-        try (Cursor cursor = db.rawQuery("SELECT id,title,draft FROM sessions WHERE id=?", new String[]{id})) {
-            if (!cursor.moveToFirst()) throw new JSONException("Selected session missing");
-            return row(cursor);
-        }
-    }
-
-    List<Session> sessions() {
-        List<Session> out = new ArrayList<>();
-        try (Cursor cursor = getReadableDatabase().rawQuery("SELECT id,title,draft FROM sessions ORDER BY updated DESC,id DESC", null)) {
-            while (cursor.moveToNext()) out.add(row(cursor));
-        }
-        return out;
-    }
-
-    void select(String id) throws JSONException {
-        validateSessionId(id);
-        SQLiteDatabase db = getWritableDatabase();
-        try (Cursor cursor = db.rawQuery("SELECT 1 FROM sessions WHERE id=?", new String[]{id})) {
-            if (!cursor.moveToFirst()) throw new JSONException("Unknown session");
-        }
-        db.execSQL("INSERT OR REPLACE INTO meta VALUES(?,?)", new Object[]{META_SELECTED, id});
-    }
-
-    void create() {
-        SQLiteDatabase db = getWritableDatabase();
-        db.beginTransaction();
-        try { createSession(db, "Chat baru", ""); db.setTransactionSuccessful(); }
-        finally { db.endTransaction(); }
-    }
-
-    void draft(String value) throws JSONException {
-        validateText(value, MAX_TEXT);
-        Session session = current();
-        getWritableDatabase().execSQL("UPDATE sessions SET draft=?,updated=? WHERE id=?", new Object[]{value, now(), session.id});
-    }
-
-    List<Message> messages(String sessionId, int beforeId, int limit) throws JSONException {
-        validateSessionId(sessionId);
-        if (beforeId < 0 || limit < 1 || limit > 200) throw new JSONException("Invalid page");
-        List<Message> out = new ArrayList<>();
-        String[] args = beforeId == 0 ? new String[]{sessionId, Integer.toString(limit)}
-                : new String[]{sessionId, Integer.toString(beforeId), Integer.toString(limit)};
-        String sql = beforeId == 0 ? "SELECT id,role,text,status,COALESCE(job_id,'') FROM messages WHERE session_id=? ORDER BY id DESC LIMIT ?"
-                : "SELECT id,role,text,status,COALESCE(job_id,'') FROM messages WHERE session_id=? AND id<? ORDER BY id DESC LIMIT ?";
-        try (Cursor cursor = getReadableDatabase().rawQuery(sql, args)) {
-            while (cursor.moveToNext()) out.add(new Message(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getString(4)));
-        }
-        java.util.Collections.reverse(out);
-        return out;
-    }
-
-    Message pending() throws JSONException {
-        Session session = current();
-        try (Cursor cursor = getReadableDatabase().rawQuery("SELECT id,role,text,status,COALESCE(job_id,'') FROM messages WHERE session_id=? AND role='assistant' AND status='pending' ORDER BY id DESC LIMIT 1", new String[]{session.id})) {
-            return cursor.moveToFirst() ? new Message(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getString(4)) : null;
-        }
-    }
-
-    Message begin(String prompt) throws JSONException {
-        validateText(prompt, MAX_TEXT);
-        if (prompt.trim().isEmpty()) throw new JSONException("Empty prompt");
-        Session session = current();
+    boolean initialize(String legacy) throws JSONException {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            if (db.compileStatement("SELECT COUNT(*) FROM messages WHERE session_id=?").simpleQueryForLong() >= Integer.MAX_VALUE) throw new JSONException("Message limit");
-            if (db.compileStatement("SELECT COUNT(*) FROM messages WHERE session_id=?").simpleQueryForLong() < 0) throw new JSONException("Invalid count");
-            long time = now();
-            db.execSQL("INSERT INTO messages(session_id,role,text,status,created) VALUES(?,?,?,?,?)", new Object[]{session.id, "user", prompt, "complete", time});
-            SQLiteStatement statement = db.compileStatement("INSERT INTO messages(session_id,role,text,status,created) VALUES(?,?,?,?,?)");
-            statement.bindString(1, session.id); statement.bindString(2, "assistant"); statement.bindString(3, ""); statement.bindString(4, "pending"); statement.bindLong(5, time); long id = statement.executeInsert();
-            String title = session.title.equals("Chat baru") ? prompt.trim().substring(0, Math.min(60, prompt.trim().length())) : session.title;
-            db.execSQL("UPDATE sessions SET title=?,draft='',updated=? WHERE id=?", new Object[]{title, time, session.id});
-            db.setTransactionSuccessful();
-            return new Message(id, "assistant", "", "pending", "");
-        } finally { db.endTransaction(); }
-    }
-
-    void setJob(Message message, String jobId) throws JSONException {
-        validateJobId(jobId);
-        if (message == null || message.id <= 0 || jobId.isEmpty()) throw new JSONException("Invalid job binding");
-        SQLiteDatabase db = getWritableDatabase();
-        db.execSQL("UPDATE messages SET job_id=? WHERE id=? AND role='assistant' AND status='pending'", new Object[]{jobId, message.id});
-    }
-
-    void update(long messageId, String status, String text) throws JSONException {
-        if (!(status.equals("complete") || status.equals("pending") || status.equals("interrupted") || status.equals("error"))) throw new JSONException("Invalid status");
-        validateText(text, MAX_TEXT);
-        SQLiteDatabase db = getWritableDatabase();
-        db.execSQL("UPDATE messages SET status=?,text=? WHERE id=? AND role='assistant'", new Object[]{status, text, messageId});
-    }
-
-    JSONArray context(String sessionId, String system) throws JSONException {
-        validateSessionId(sessionId);
-        JSONArray out = new JSONArray();
-        if (!system.trim().isEmpty()) out.put(new JSONObject().put("role", "system").put("content", system));
-        try (Cursor cursor = getReadableDatabase().rawQuery("SELECT role,text FROM messages WHERE session_id=? AND status='complete' ORDER BY id", new String[]{sessionId})) {
-            while (cursor.moveToNext()) out.put(new JSONObject().put("role", cursor.getString(0)).put("content", cursor.getString(1)));
-        }
-        return out;
-    }
-
-    void recoverLegacy(JSONObject root) throws JSONException {
-        if (root.getInt("version") != 1) throw new JSONException("Unsupported snapshot");
-        JSONArray input = root.getJSONArray("sessions");
-        SQLiteDatabase db = getWritableDatabase();
-        db.beginTransaction();
-        try {
-            db.delete("messages", null, null); db.delete("sessions", null, null); db.delete("meta", null, null);
-            for (int i = 0; i < input.length(); i++) {
-                JSONObject source = input.getJSONObject(i);
-                String sid = source.getString("id");
-                validateSessionId(sid);
-                String title = source.getString("title"), draft = source.getString("draft");
-                validateText(title, MAX_TITLE); validateText(draft, MAX_TEXT);
-                db.execSQL("INSERT INTO sessions VALUES(?,?,?,?,?)", new Object[]{sid, title, draft, now(), now()});
-                JSONArray rows = source.getJSONArray("messages");
-                for (int j = 0; j < rows.length(); j++) {
-                    JSONObject item = rows.getJSONObject(j); String role = item.getString("role"), status = item.getString("status");
-                    String text = item.getString("text"), job = item.optString("jobId");
-                    if (!(role.equals("user") || role.equals("assistant"))) throw new JSONException("Invalid role");
-                    if (!status.equals("complete") && !status.equals("pending") && !status.equals("interrupted") && !status.equals("error")) throw new JSONException("Invalid status");
-                    if (role.equals("user") && !status.equals("complete")) throw new JSONException("Invalid user status");
-                    validateText(text, MAX_TEXT); validateJobId(job);
-                    if (status.equals("pending") && job.isEmpty()) status = "interrupted";
-                    db.execSQL("INSERT INTO messages(session_id,role,text,status,job_id,created) VALUES(?,?,?,?,?,?)", new Object[]{sid, role, text, status, job.isEmpty() ? null : job, now()});
+            if (!exists(db, "SELECT 1 FROM selection LIMIT 1", null)) {
+                if (exists(db, "SELECT 1 FROM sessions LIMIT 1", null)) throw new JSONException("Archive has no selection");
+                if (legacy == null) {
+                    String id = UUID.randomUUID().toString();
+                    insertSession(db, id, "Chat baru", "");
+                    select(db, id);
+                } else {
+                    if (legacy.length() > 1_000_000) throw new JSONException("Invalid legacy snapshot size");
+                    ChatState source = new ChatState(legacy);
+                    JSONArray sessions = source.sessions();
+                    for (int i = 0; i < sessions.length(); i++) {
+                        JSONObject row = sessions.getJSONObject(i);
+                        String id = row.getString("id");
+                        insertSession(db, id, row.getString("title"), row.getString("draft"));
+                        JSONArray messages = row.getJSONArray("messages");
+                        for (int j = 0; j < messages.length(); j++) {
+                            JSONObject message = messages.getJSONObject(j);
+                            String job = message.optString("jobId");
+                            if (!job.isEmpty() && !GatewayJobClient.validId(job)) throw new JSONException("Invalid legacy job ID");
+                            insertMessage(db, id, message.getString("role"), message.getString("text"), message.getString("status"), job);
+                        }
+                    }
+                    select(db, source.current().getString("id"));
                 }
             }
-            String selected = root.getString("selected"); validateSessionId(selected);
-            db.execSQL("INSERT INTO meta VALUES(?,?)", new Object[]{META_SELECTED, selected});
+            ContentValues values = new ContentValues();
+            values.put("status", "interrupted");
+            int interrupted = db.update("messages", values, "status='pending' AND job_id IS NULL", null);
+            db.setTransactionSuccessful();
+            return interrupted != 0;
+        } finally { db.endTransaction(); }
+    }
+
+    private static boolean exists(SQLiteDatabase db, String sql, String[] args) {
+        try (Cursor rows = db.rawQuery(sql, args)) { return rows.moveToFirst(); }
+    }
+
+    private static void insertSession(SQLiteDatabase db, String id, String title, String draft) {
+        db.execSQL("INSERT INTO sessions(id,title,draft) VALUES(?,?,?)", new Object[]{id, title, draft});
+    }
+
+    private static long insertMessage(SQLiteDatabase db, String id, String role, String text, String status, String job) {
+        ContentValues row = new ContentValues();
+        row.put("sid", id); row.put("role", role); row.put("text", text); row.put("status", status);
+        if (!job.isEmpty()) row.put("job_id", job);
+        return db.insertOrThrow("messages", null, row);
+    }
+
+    private static void select(SQLiteDatabase db, String id) {
+        db.execSQL("INSERT OR REPLACE INTO selection(slot,sid) VALUES(1,?)", new Object[]{id});
+    }
+
+    Session current() throws JSONException {
+        try (Cursor rows = getReadableDatabase().rawQuery("SELECT s.seq,s.id,s.title,s.draft FROM selection a JOIN sessions s ON a.sid=s.id WHERE a.slot=1", null)) {
+            if (!rows.moveToFirst()) throw new JSONException("No selected session");
+            return new Session(rows);
+        }
+    }
+
+    List<Session> sessions(long before) {
+        List<Session> result = new ArrayList<>();
+        // Return headers only and one look-ahead row, never every session or draft.
+        try (Cursor rows = getReadableDatabase().rawQuery(
+                "SELECT seq,id,title,'' FROM sessions WHERE seq<? ORDER BY seq DESC LIMIT " + (SESSION_PAGE + 1),
+                new String[]{Long.toString(before == 0 ? Long.MAX_VALUE : before)})) {
+            while (rows.moveToNext()) result.add(new Session(rows));
+        }
+        return result;
+    }
+
+    void selectOrCreate(String id) throws JSONException {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (id == null) {
+                id = UUID.randomUUID().toString();
+                insertSession(db, id, "Chat baru", "");
+            } else if (!exists(db, "SELECT 1 FROM sessions WHERE id=?", new String[]{id})) {
+                throw new JSONException("Unknown session");
+            }
+            select(db, id);
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
+    }
+
+    void draft(String id, String text) throws JSONException {
+        if (text.length() > MAX_TEXT) throw new JSONException("Draft too long");
+        ContentValues values = new ContentValues(); values.put("draft", text);
+        if (getWritableDatabase().update("sessions", values, "id=?", new String[]{id}) != 1) throw new JSONException("Unknown draft session");
+    }
+
+    Message pending(String id) {
+        try (Cursor rows = getReadableDatabase().rawQuery("SELECT " + MESSAGE_COLUMNS +
+                " FROM messages WHERE sid=? AND status='pending' LIMIT 1", new String[]{id})) {
+            return rows.moveToFirst() ? new Message(rows) : null;
+        }
+    }
+
+    ChatHistoryPage page(String id, long pivot, boolean forward) throws JSONException {
+        SQLiteDatabase db = getReadableDatabase();
+        boolean ascending = pivot > 0 && forward;
+        String range = pivot == 0 ? "" : ascending ? " AND id>?" : " AND id<?";
+        String[] args = pivot == 0 ? new String[]{id} : new String[]{id, Long.toString(pivot)};
+        List<Message> items = new ArrayList<>();
+        try (Cursor rows = db.rawQuery("SELECT " + MESSAGE_COLUMNS + " FROM messages WHERE sid=?" + range +
+                (ascending ? " ORDER BY id ASC" : " ORDER BY id DESC") + " LIMIT " + PAGE, args)) {
+            while (rows.moveToNext()) items.add(new Message(rows));
+        }
+        if (!ascending) Collections.reverse(items);
+        if (items.isEmpty()) return new ChatHistoryPage(items, false, false);
+        boolean older = exists(db, "SELECT 1 FROM messages WHERE sid=? AND id<? LIMIT 1", new String[]{id, Long.toString(items.get(0).id)});
+        boolean newer = exists(db, "SELECT 1 FROM messages WHERE sid=? AND id>? LIMIT 1", new String[]{id, Long.toString(items.get(items.size()-1).id)});
+        return new ChatHistoryPage(items, older, newer);
+    }
+
+    long begin(Session session, String prompt, boolean answer, String job) throws JSONException {
+        String trimmed = prompt.trim();
+        if (trimmed.isEmpty() || prompt.length() > MAX_TEXT || (!job.isEmpty() && (!answer || !GatewayJobClient.validId(job)))) {
+            throw new JSONException("Invalid submission");
+        }
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (exists(db, "SELECT 1 FROM messages WHERE sid=? AND status='pending' LIMIT 1", new String[]{session.id})) {
+                throw new JSONException("A reply is pending");
+            }
+            String title = session.title;
+            if (!exists(db, "SELECT 1 FROM messages WHERE sid=? LIMIT 1", new String[]{session.id})) {
+                int end = Math.min(60, trimmed.length());
+                if (Character.isHighSurrogate(trimmed.charAt(end - 1))) end--;
+                title = trimmed.substring(0, end);
+            }
+            insertMessage(db, session.id, "user", prompt, "complete", "");
+            long id = answer ? insertMessage(db, session.id, "assistant", "", "pending", job) : 0;
+            db.execSQL("UPDATE sessions SET title=?,draft='' WHERE id=?", new Object[]{title, session.id});
+            db.setTransactionSuccessful();
+            return id;
+        } finally { db.endTransaction(); }
+    }
+
+    void update(long id, String status, String text) throws JSONException {
+        if (text.length() > MAX_TEXT) throw new JSONException("Reply too long");
+        ContentValues values = new ContentValues(); values.put("status", status); values.put("text", text);
+        if (getWritableDatabase().update("messages", values, "id=? AND role='assistant' AND status='pending'",
+                new String[]{Long.toString(id)}) != 1) throw new JSONException("Reply is no longer pending");
+    }
+
+    Cursor recentContext(String id) {
+        return getReadableDatabase().rawQuery("SELECT role,text FROM messages WHERE sid=? AND status='complete' ORDER BY id DESC LIMIT 199",
+                new String[]{id});
     }
 }

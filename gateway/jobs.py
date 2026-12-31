@@ -1,11 +1,12 @@
 """Persistent job core for an authenticated gateway; no HTTP or provider credentials here."""
-
 from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
 import sqlite3
 import time
 from uuid import UUID, uuid4
+
+from .validation import validate_messages, valid_model, valid_subject
 
 
 class Conflict(ValueError):
@@ -52,7 +53,7 @@ class Jobs:
 
     @staticmethod
     def identity(subject, job_id):
-        if not isinstance(subject, str) or not subject.strip() or len(subject) > 256:
+        if not valid_subject(subject):
             raise ValueError('Verified account subject required')
         if not isinstance(job_id, str) or str(UUID(job_id)) != job_id:
             raise ValueError('Canonical request UUID required')
@@ -66,17 +67,10 @@ class Jobs:
 
     def create(self, subject, job_id, model, messages, *, allows):
         key = self.identity(subject, job_id)
-        if not isinstance(model, str) or not model.strip() or len(model) > 160:
+        if not valid_model(model):
             raise ValueError('Invalid model ID')
-        if not isinstance(messages, list) or not 1 <= len(messages) <= 200:
-            raise ValueError('Invalid messages')
-        for item in messages:
-            if (not isinstance(item, dict) or set(item) != {'role', 'content'}
-                    or item['role'] not in ('user', 'assistant')
-                    or not isinstance(item['content'], str) or len(item['content']) > 64000):
-                raise ValueError('Invalid message')
-        if messages[-1]['role'] != 'user' or not messages[-1]['content'].strip():
-            raise ValueError('Expected a nonempty final user message')
+        validate_messages(messages)
+        # Keep the original canonical encoding/fingerprint for existing UUID replay.
         encoded = json.dumps(messages, sort_keys=True, separators=(',', ':'))
         if len(encoded) > 256000:
             raise ValueError('Request exceeds size limit')
@@ -85,7 +79,7 @@ class Jobs:
             existing = self._existing(db, key, fingerprint)
             if existing is not None:
                 return existing
-        # A model policy can fetch a remote catalog. Do not hold a SQLite write lock across that I/O.
+        # Never hold the SQLite write lock while fetching a remote model catalog.
         allowed = allows(subject, model)
         with self.transaction() as db:
             existing = self._existing(db, key, fingerprint)
@@ -149,7 +143,8 @@ class Jobs:
                 error = 'model_not_allowed'
             else:
                 try:
-                    output = generate(job['model'], json.loads(job['request']))
+                    messages = validate_messages(json.loads(job['request']))
+                    output = generate(job['model'], messages)
                 except ProviderUnavailable:
                     error = 'provider_unavailable'
                 else:

@@ -1,4 +1,4 @@
-"""Opt-in owner policy for future Nexa public clients; does not expose public inference."""
+"""Opt-in owner-managed public policy. Public inference is gated separately."""
 from contextlib import closing
 from http import HTTPStatus
 import json
@@ -7,6 +7,7 @@ import sqlite3
 import time
 
 from .chat_jobs_api import _BEARER, RequestError
+from .validation import strict_json
 
 ROOT = '/v1/owner/public-policy'
 _FEATURES = ('chat', 'attachments', 'workspaces')
@@ -113,11 +114,10 @@ def _read(env):
     raw = env['wsgi.input'].read(length)
     if len(raw) != length:
         raise RequestError(400, 'invalid_body_length')
-    return json.loads(raw.decode('utf-8'))
+    return strict_json(raw)
 
 
 def with_public_policy(application, store, *, authorize):
-    """Wrap only the policy endpoints; the caller authenticates the configured owner."""
     routes = {ROOT: 'GET, PUT', ROOT + '/audit': 'GET', ROOT + '/rollback': 'POST'}
 
     def dispatch(env, path):
@@ -166,5 +166,4 @@ def with_public_policy(application, store, *, authorize):
         start(f'{status} {HTTPStatus(status).phrase}', [('Content-Type', 'application/json; charset=utf-8'),
               ('Cache-Control', 'no-store'), ('Content-Length', str(len(body))), *extra])
         return [body]
-
     return wrapped

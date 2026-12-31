@@ -1,6 +1,5 @@
 """Server-side NeXa Dev access policy and Android SSE adapter.
 
-The host supplies verified account identities, the live catalog and inference.
 Neither the APK nor a request body can select the owner or grant model access.
 """
 from http import HTTPStatus
@@ -9,19 +8,11 @@ import re
 
 from .chat_jobs_api import _BEARER, _LIMIT, make_app
 from .jobs import ProviderUnavailable
+from .validation import strict_json, validate_messages, valid_model as _valid_model, valid_subject as _valid_subject
 
 
 class ProviderRateLimited(Exception):
     """The upstream provider refused this request; do not retry automatically."""
-
-
-def _valid_subject(value):
-    return isinstance(value, str) and 0 < len(value) <= 256 and value.strip() == value
-
-
-def _valid_model(value):
-    return (isinstance(value, str) and 0 < len(value) <= 160 and value.strip() == value
-            and value.isprintable())
 
 
 def _reply(start, status, payload):
@@ -44,21 +35,11 @@ def _read_chat(env):
     raw = env['wsgi.input'].read(length)
     if len(raw) != length:
         raise ValueError
-    data = json.loads(raw.decode('utf-8'))
+    data = strict_json(raw)
     if (not isinstance(data, dict) or set(data) != {'model', 'messages', 'stream'}
             or data['stream'] is not True or not _valid_model(data['model'])):
         raise ValueError
-    messages = data['messages']
-    if not isinstance(messages, list) or not 1 <= len(messages) <= 200:
-        raise ValueError
-    for item in messages:
-        if (not isinstance(item, dict) or set(item) != {'role', 'content'}
-                or item['role'] not in ('user', 'assistant') or not isinstance(item['content'], str)
-                or len(item['content'].encode('utf-16-le')) > 128000):
-            raise ValueError
-    if messages[-1]['role'] != 'user' or not messages[-1]['content'].strip():
-        raise ValueError
-    return data['model'], messages
+    return data['model'], validate_messages(data['messages'])
 
 
 def _events(source, start):
@@ -87,7 +68,6 @@ def _events(source, start):
         if not started:
             status, code = (429, 'provider_rate_limited') if isinstance(error, ProviderRateLimited) else (503, 'provider_unavailable')
             yield from _reply(start, status, {'error': code})
-        # A partial stream ends without [DONE]. Never expose exception text.
     finally:
         close = getattr(source, 'close', None)
         if close is not None:

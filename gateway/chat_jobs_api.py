@@ -1,11 +1,11 @@
 """WSGI transport for durable chat jobs. Mount behind the NeXa gateway, not as a public dev server."""
-
 from http import HTTPStatus
 import json
 import re
 import sqlite3
 
 from .jobs import Conflict, QueueFull
+from .validation import strict_json, valid_subject
 
 _COLLECTION = '/v1/chat/jobs'
 _ITEM = re.compile(r'/v1/chat/jobs/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(/cancel)?\Z')
@@ -32,7 +32,7 @@ def read_submission(environ):
     if len(raw) != length:
         raise RequestError(400, 'incomplete_body')
     try:
-        submission = json.loads(raw.decode('utf-8'))
+        submission = strict_json(raw)
     except (ValueError, RecursionError) as invalid:
         raise RequestError(400, 'invalid_json') from invalid
     if not isinstance(submission, dict) or set(submission) != {'id', 'model', 'messages'}:
@@ -41,11 +41,7 @@ def read_submission(environ):
 
 
 def make_app(jobs, *, authenticate, allows):
-    """authenticate(bearer) returns a verified stable account subject or None.
-
-    All access is scoped to this subject, not any identity supplied in JSON.
-    Execution is independent: run Jobs.run_one in a separate worker.
-    """
+    """All access is scoped to a verified subject, never identity supplied in JSON."""
     if not callable(authenticate) or not callable(allows):
         raise TypeError('Authentication and model policy are required')
 
@@ -55,8 +51,11 @@ def make_app(jobs, *, authenticate, allows):
         if path != _COLLECTION and item is None:
             return 404, {'error': 'not_found'}, []
         match = _BEARER.fullmatch(environ.get('HTTP_AUTHORIZATION', ''))
-        subject = authenticate(match[1]) if match else None
-        if not isinstance(subject, str) or not subject.strip() or len(subject) > 256:
+        try:
+            subject = authenticate(match[1]) if match else None
+        except Exception:
+            return 503, {'error': 'authentication_unavailable'}, []
+        if not valid_subject(subject):
             return 401, {'error': 'authentication_required'}, [('WWW-Authenticate', 'Bearer')]
         method = environ.get('REQUEST_METHOD')
         expected = 'POST' if item is None or item[2] else 'GET'
@@ -86,12 +85,10 @@ def make_app(jobs, *, authenticate, allows):
             status, payload, extras = 503, {'error': 'jobs_unavailable'}, [('Retry-After', '3')]
         except Exception:
             status, payload, extras = 500, {'error': 'internal_error'}, []
-        # Avoid leaking prompt/result through intermediary caches or internal exception text.
         body = json.dumps(payload, ensure_ascii=True, separators=(',', ':')).encode('ascii')
         start_response(f'{status} {HTTPStatus(status).phrase}', [
             ('Content-Type', 'application/json; charset=utf-8'), ('Cache-Control', 'no-store'),
             ('Content-Length', str(len(body))), *extras,
         ])
         return [body]
-
     return application

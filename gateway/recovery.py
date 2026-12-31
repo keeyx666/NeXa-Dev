@@ -37,6 +37,9 @@ def stage_restore(source, destination):
                 changed = db.execute("""UPDATE jobs SET status='failed',
                     error='restore_requires_review', request=NULL, result=NULL, claim=NULL,
                     deadline=NULL, updated=? WHERE status IN ('queued','running')""", (time.time(),)).rowcount
+                # A recently backed-up heartbeat is not evidence of a worker on this restore.
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_runtime_health'").fetchone():
+                    db.execute('DELETE FROM worker_runtime_health')
                 policy_reset = False
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='public_policy_revisions'").fetchone():
                     revision = db.execute('SELECT COALESCE(MAX(revision),0) FROM public_policy_revisions').fetchone()[0]
@@ -52,7 +55,7 @@ def stage_restore(source, destination):
                 raise sqlite3.DatabaseError('Recovery integrity check failed')
         with candidate.open('rb') as handle:
             os.fsync(handle.fileno())
-        os.link(candidate, destination)  # Atomic no-overwrite publication after quarantine.
+        os.link(candidate, destination)
         parent = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(parent)

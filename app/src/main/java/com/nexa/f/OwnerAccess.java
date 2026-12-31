@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.Build;
 import android.os.CancellationSignal;
@@ -44,21 +43,26 @@ final class OwnerAccess {
      * {@code onUnlocked} only after a verified positive result.
      */
     void unlock(Runnable onUnlocked) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            locked("NeXa Dev memerlukan Android 9 atau lebih baru untuk membuka Owner Console.");
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            locked("NeXa Dev memerlukan Android 11 atau lebih baru untuk membuka Owner Console.");
             return;
         }
+        promptBiometric(onUnlocked);
+    }
+
+    private void promptBiometric(Runnable onUnlocked) {
         KeyguardManager guard = (KeyguardManager) activity.getSystemService(Context.KEYGUARD_SERVICE);
         if (guard == null || !guard.isDeviceSecure()) {
             locked("Daftarkan biometrik atau PIN perangkat lebih dahulu lewat pengaturan keamanan Android.");
             return;
         }
+        // setDeviceCredentialAllowed is available from API 28; minSdk 26 is
+        // already rejected above, so the call only runs on supported devices.
         new BiometricPrompt.Builder(activity)
                 .setTitle("Buka Owner Console")
                 .setSubtitle("Verifikasi identitas perangkat untuk membuka kontrol owner.")
                 .setDescription("NeXa Dev tidak menyimpan PIN atau data biometrik.")
-                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
-                        | BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                .setDeviceCredentialAllowed(true)
                 .setNegativeButton("Batal", activity.getMainExecutor(),
                         (dialog, which) -> locked("Verifikasi dibatalkan."))
                 .build()

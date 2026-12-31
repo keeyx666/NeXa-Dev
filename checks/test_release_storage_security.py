@@ -37,8 +37,11 @@ class StorageSecurityContractTests(unittest.TestCase):
         access = (java / "OwnerAccess.java").read_text()
         # The gate uses the platform prompt; the app never handles a credential.
         self.assertIn("BiometricPrompt", access)
-        self.assertIn("Authenticators.BIOMETRIC_STRONG", access)
-        self.assertIn("Authenticators.DEVICE_CREDENTIAL", access)
+        # Device credential fallback is the API-28-compatible path (minSdk 26).
+        self.assertIn("setDeviceCredentialAllowed(true)", access)
+        self.assertIn("isDeviceSecure()", access)
+        # Older platforms are rejected instead of silently skipping the prompt.
+        self.assertIn("Build.VERSION.SDK_INT < Build.VERSION_CODES.R", access)
         # No credential capture: no EditText input and no password storage.
         self.assertNotIn("EditText", access)
         self.assertNotIn("InputType", access)

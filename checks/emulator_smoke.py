@@ -111,6 +111,10 @@ def run(api, apk):
     assert actual_api == str(api), (api, actual_api)
     assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1', 'Expected an ephemeral CI emulator'
     adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
+    # The fixtures below assert Indonesian labels, so pin the emulator locale.
+    # GitHub runners boot in en-US, which would otherwise render English strings.
+    adb('shell', 'am', 'kill', APP)
+    adb('shell', 'settings', 'put', 'system', 'system_locales', 'id-ID')
     assert 'Success' in adb('install', '-r', apk, timeout=90)
     launch()
     expect('Mulai dari draf lokal')

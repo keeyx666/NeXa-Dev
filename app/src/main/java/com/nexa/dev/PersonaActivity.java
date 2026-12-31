@@ -206,10 +206,8 @@ public final class PersonaActivity extends Activity {
             p.put("prompt", prompt);
         } catch (JSONException ignored) { return; }
         all.add(p);
-        try {
-            JSONArray arr = new JSONArray(all);
-            prefs.edit().putString("personas", arr.toString()).apply();
-        } catch (JSONException ignored) {}
+        JSONArray arr = new JSONArray(all);
+        prefs.edit().putString("personas", arr.toString()).apply();
     }
 
     private void remove(String id) {
@@ -217,10 +215,8 @@ public final class PersonaActivity extends Activity {
         for (int i = 0; i < all.size(); i++) {
             if (all.get(i).optString("id").equals(id)) { all.remove(i); break; }
         }
-        try {
-            JSONArray arr = new JSONArray(all);
-            prefs.edit().putString("personas", arr.toString()).apply();
-        } catch (JSONException ignored) {}
+        JSONArray arr = new JSONArray(all);
+        prefs.edit().putString("personas", arr.toString()).apply();
     }
 
     static String activeSystemPrompt(SharedPreferences prefs) {

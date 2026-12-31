@@ -42,7 +42,7 @@ jobs:
       - name: Apply staged content to the branch
         run: |
           set -euo pipefail
-          rsync -a --delete --exclude '.git' /tmp/stage/ ./
+          rsync -a --delete --exclude '.git' --exclude '.github/workflows' /tmp/stage/ ./
           git config user.name 'KeeyX'
           git config user.email 'yfebriyawan@gmail.com'
           git add -A

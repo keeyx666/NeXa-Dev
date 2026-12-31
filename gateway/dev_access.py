@@ -76,12 +76,16 @@ def _events(source, start):
 
 class DevGateway:
     """Owner has no NeXa usage quota. Public jobs retain their existing policy."""
-    def __init__(self, jobs, *, owner_subject, authenticate, active_models, public_allows, stream):
+    def __init__(self, jobs, *, owner_subject, authenticate, active_models, public_allows, stream,
+                 model_active=None):
         if not _valid_subject(owner_subject) or not all(map(callable, (authenticate, active_models, public_allows, stream))):
             raise ValueError('Verified owner and server callbacks required')
+        if model_active is not None and not callable(model_active):
+            raise ValueError('Expected a model availability callback')
         self.owner = owner_subject
         self.authenticate = authenticate
         self.active_models = active_models
+        self.model_active = model_active
         self.public_allows = public_allows
         self.stream = stream
         self.jobs = jobs
@@ -94,9 +98,14 @@ class DevGateway:
         return frozenset(ids)
 
     def allows(self, subject, model):
-        if not _valid_subject(subject) or not _valid_model(model) or model not in self.catalog():
+        if not _valid_subject(subject) or not _valid_model(model):
             return False
-        return subject == self.owner or self.public_allows(subject, model) is True
+        # Check scope before model availability; a denied request must not contact any provider.
+        if subject != self.owner and self.public_allows(subject, model) is not True:
+            return False
+        if self.model_active is not None:
+            return self.model_active(model) is True
+        return model in self.catalog()
 
     def run_one(self, generate, *, lease_seconds=120):
         return self.jobs.run_one(generate, allows=self.allows, lease_seconds=lease_seconds)

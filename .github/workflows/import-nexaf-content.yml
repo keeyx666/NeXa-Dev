@@ -23,37 +23,29 @@ jobs:
           set -euo pipefail
           url='https://files.catbox.moe/0kuq00.gz'
           expected='fe40c4fe4cdf6c4a1538b3b464faa8dcd40bde374fae700aa0948b792cd1a77d'
-          curl -fsSL --max-time 300 -o content.tar.gz "$url"
-          echo "$expected  content.tar.gz" | sha256sum -c -
-      - name: Extract into staging directory
+          curl -fsSL --max-time 300 -o /tmp/content.tar.gz "$url"
+          echo "$expected  /tmp/content.tar.gz" | sha256sum -c -
+      - name: Extract and verify UTF-8 text
         run: |
           set -euo pipefail
-          rm -rf stage && mkdir -p stage
-          tar -xzf content.tar.gz -C stage
-          echo "files: $(find stage -type f | wc -l)"
-      - name: Verify every staged file is UTF-8 text
-        run: |
-          set -euo pipefail
+          rm -rf /tmp/stage && mkdir -p /tmp/stage
+          tar -xzf /tmp/content.tar.gz -C /tmp/stage
           python3 - <<'PY'
           import pathlib
-          bad=[]
-          n=0
-          for p in pathlib.Path('stage').rglob('*'):
+          n = 0
+          for p in pathlib.Path('/tmp/stage').rglob('*'):
               if p.is_file():
-                  n+=1
+                  n += 1
                   p.read_bytes().decode('utf-8')
           print(f"verified {n} UTF-8 text files")
           PY
       - name: Apply staged content to the branch
         run: |
           set -euo pipefail
-          rsync -a --delete stage/ ./
-          rc=$?
-          if [ "$rc" -ne 0 ] && [ "$rc" -ne 24 ]; then exit "$rc"; fi
-          rm -rf stage content.tar.gz
+          rsync -a --delete --exclude '.git' /tmp/stage/ ./
           git config user.name 'KeeyX'
           git config user.email 'yfebriyawan@gmail.com'
           git add -A
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
-          git commit -m "chore: import NeXaF content (verified archive) [skip ci]"
+          git commit -m "chore: import NeXaF content (verified archive)"
           git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:NeXa-Dev-Final

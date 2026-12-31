@@ -104,4 +104,14 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 - [ ] Setelah NeXa Dev stabil dan production gate lulus, rancang APK NeXa publik terpisah (package dan key berbeda; identitas final ditetapkan kemudian), tanpa APK owner, secret/provider key, atau admin privilege.
 - [ ] Public API hanya dibuka atas persetujuan owner setelah autentikasi publik, isolasi akun, model/fitur/kuota enforcement, safety policy, audit dan testing lulus.
 
+## Batch 9 — NeXa Web Platform & Ecosystem Integration
+
+- [ ] Website resmi `hainexa.com`: identitas visual NeXa yang orisinal, responsif, aksesibilitas, informasi produk/model, login dan akun pengguna, halaman unduh APK publik dan bantuan/status.
+- [ ] Akses AI web bagi pengguna publik menggunakan backend yang sama dengan NeXa APK; sesi, riwayat/memori dan file tersinkron sesuai izin dan kebijakan privasi. Jangan menampilkan kemampuan model yang belum terverifikasi.
+- [ ] `api.hainexa.com`: gateway dan API backend dengan autentikasi, otorisasi per akun/model, kuota, TLS, CORS origin allowlist, server-side validation, rate limiting, monitoring, proteksi penyalahgunaan dan recovery. API key provider dan admin secret tidak boleh dikirim ke web atau APK.
+- [ ] NeXa Dev APK tetap pusat kontrol AI + Owner: konfigurasi model, akun, fitur, kuota dan maintenance mode web serta APK publik melalui aturan backend yang sama. Owner-only operations tidak tersedia pada frontend publik.
+- [ ] Website dan APK publik adalah klien terpisah; tidak menggabungkan Dev APK, identitas signing atau hak admin dengan pengguna publik. Akses admin terpisah, melalui autentikasi owner, MFA dan audit.
+- [ ] Uji end-to-end website, Android, backend, isolasi pengguna, authorization, DNS/TLS, health/status, error provider, keamanan browser, aksesibilitas dan regresi; staging terlebih dahulu.
+- [ ] Sebelum pengerjaan, audit source website dan DNS/hosting/CI yang aktual. Jangan menyentuh `main` atau mengubah DNS/deploy production tanpa arahan owner. Tidak menjanjikan production siap sebelum gate dan pengujian live lulus.
+
 **Kriteria selesai:** setiap batch diberi bukti test/CI dan status sesuai hasil. Signed release hanya dinyatakan siap jika provisioning key owner, signature pin, build dan runtime gate semuanya lulus; production adalah gate terpisah. Tidak ada klaim 100% kebal hacker, token/provider unlimited, atau dukungan model/media tanpa verifikasi.

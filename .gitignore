@@ -6,7 +6,17 @@ local.properties
 *.keystore
 *.p12
 *.pfx
+*.pem
+*.key
 key.properties
 keystore.properties
+credentials.json
+signing-private/
 .env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
 *.apk
+release-out/
+regression-apks/

@@ -12,14 +12,21 @@ class Conflict(ValueError):
     """A request ID was reused with different input."""
 
 
+class QueueFull(Exception):
+    """A new job could not be admitted; no row was inserted."""
+
+
 class ProviderUnavailable(Exception):
     """Raised by the configured provider adapter when live inference is unavailable."""
 
 
 class Jobs:
-    def __init__(self, path, *, clock=time.time):
+    def __init__(self, path, *, clock=time.time, max_active=None):
+        if max_active is not None and (type(max_active) is not int or not 1 <= max_active <= 10000):
+            raise ValueError('max_active must be between 1 and 10000')
         self.path = path
         self.clock = clock
+        self.max_active = max_active
         with closing(self.connect()) as db:
             db.execute('PRAGMA journal_mode=WAL')
             db.execute('''CREATE TABLE IF NOT EXISTS jobs (
@@ -74,18 +81,37 @@ class Jobs:
         if len(encoded) > 256000:
             raise ValueError('Request exceeds size limit')
         fingerprint = sha256(json.dumps([model, encoded]).encode('ascii')).hexdigest()
-        with self.transaction() as db:
-            existing = db.execute('SELECT fingerprint FROM jobs WHERE subject=? AND id=?', key).fetchone()
+        with closing(self.connect()) as db:
+            existing = self._existing(db, key, fingerprint)
             if existing is not None:
-                if existing['fingerprint'] != fingerprint:
-                    raise Conflict('Request ID already used')
-            else:
-                if not allows(subject, model):
-                    raise PermissionError('Model not allowed')
-                now = self.clock()
-                db.execute('''INSERT INTO jobs(subject,id,fingerprint,model,request,status,created,updated)
-                              VALUES(?,?,?,?,?,'queued',?,?)''', (*key, fingerprint, model, encoded, now, now))
+                return existing
+        # A model policy can fetch a remote catalog. Do not hold a SQLite write lock across that I/O.
+        allowed = allows(subject, model)
+        with self.transaction() as db:
+            existing = self._existing(db, key, fingerprint)
+            if existing is not None:
+                return existing
+            if not allowed:
+                raise PermissionError('Model not allowed')
+            if self.max_active is not None and db.execute(
+                    "SELECT 1 FROM jobs WHERE status IN ('queued','running') LIMIT 1 OFFSET ?",
+                    (self.max_active - 1,)).fetchone() is not None:
+                raise QueueFull('Too many active jobs')
+            now = self.clock()
+            db.execute('''INSERT INTO jobs(subject,id,fingerprint,model,request,status,created,updated)
+                          VALUES(?,?,?,?,?,'queued',?,?)''', (*key, fingerprint, model, encoded, now, now))
             return self.view(db, key)
+
+    @staticmethod
+    def _existing(db, key, fingerprint):
+        row = db.execute('''SELECT id, status, result, error, fingerprint FROM jobs
+                           WHERE subject=? AND id=?''', key).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        if result.pop('fingerprint') != fingerprint:
+            raise Conflict('Request ID already used')
+        return result
 
     def get(self, subject, job_id):
         key = self.identity(subject, job_id)

@@ -1,4 +1,4 @@
-"""NeXa gateway composition. Public access is separate and disabled by default."""
+"""NeXa gateway composition. Public and MCP access are separate, default OFF."""
 import os
 import re
 
@@ -12,7 +12,7 @@ from .xemarux import Xemarux
 
 class GatewayRuntime:
     def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
-                 public_enabled=False, worker_required=False, worker_max_age=180):
+                 public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False):
         self.owner_subject = owner_subject
         self.verifier = verifier
         self.provider = provider
@@ -38,6 +38,13 @@ class GatewayRuntime:
             from .public_access import with_public_jobs
             app = with_public_jobs(app, jobs=jobs, verifier=verifier, store=self.public_policy,
                                    active_models=provider.active_models, owner_subject=owner_subject)
+        if mcp_enabled:
+            from .mcp import with_readonly_mcp
+            app = with_readonly_mcp(app, authorize=self._authenticate_owner,
+                capabilities=lambda: {'owner_chat': True, 'public_api_enabled': self.public_enabled,
+                    'public_attachments': False, 'public_workspaces': False,
+                    'mcp_read_only': True, 'mcp_external_servers': False},
+                revision=lambda: self.public_policy.current()['revision'] if self.public_policy else 0)
         self.application = with_health(app, jobs.path, worker_required=worker_required,
                                        worker_max_age=worker_max_age)
 
@@ -87,12 +94,15 @@ def create_runtime(environ=None):
     flag = environ.get('NEXA_OWNER_POLICY', '0')
     public = environ.get('NEXA_PUBLIC_API', '0')
     worker = environ.get('NEXA_WORKER_REQUIRED', '0')
+    mcp = environ.get('NEXA_MCP_READONLY', '0')
     if flag not in ('0', '1'):
         raise RuntimeError('NEXA_OWNER_POLICY must be 0 or 1')
     if public not in ('0', '1') or (public == '1' and flag != '1'):
         raise RuntimeError('NEXA_PUBLIC_API requires 0/1 and enabled NEXA_OWNER_POLICY')
     if worker not in ('0', '1'):
         raise RuntimeError('NEXA_WORKER_REQUIRED must be 0 or 1')
+    if mcp not in ('0', '1'):
+        raise RuntimeError('NEXA_MCP_READONLY must be 0 or 1')
     worker_max_age = _optional_int(environ, 'NEXA_WORKER_MAX_AGE', 180, 30, 600)
     provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
     database = _required(environ, 'NEXA_JOBS_DB')
@@ -103,7 +113,7 @@ def create_runtime(environ=None):
                           jobs=Jobs(database, max_active=max_active),
                           policy_models=models if flag == '1' else None,
                           public_enabled=public == '1', worker_required=worker == '1',
-                          worker_max_age=worker_max_age)
+                          worker_max_age=worker_max_age, mcp_enabled=mcp == '1')
 
 
 def create_application():

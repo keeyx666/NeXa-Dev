@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.UUID;
 
-/** Only in isolated fixture APK, not in normal debug/release com.nexa.dev. */
+/** Only in isolated fixture APK, not normal debug/release com.nexa.dev. */
 public final class BackupInstrumentation extends Instrumentation {
     private static void check(boolean value, String message) {
         if (!value) throw new AssertionError(message);
@@ -35,14 +35,17 @@ public final class BackupInstrumentation extends Instrumentation {
         try { ChatBackup.importArchive(archive, new ByteArrayInputStream(input)); }
         catch (Exception expected) { rejected = true; }
         check(rejected, "Invalid import accepted");
-        check(count(archive.getReadableDatabase(), "sessions") == sessions, "Invalid import left sessions");
-        check(count(archive.getReadableDatabase(), "messages") == messages, "Invalid import left messages");
+        SQLiteDatabase db = archive.getReadableDatabase();
+        check(count(db, "sessions") == sessions, "Invalid import left sessions");
+        check(count(db, "messages") == messages, "Invalid import left messages");
         check(archive.current().id.equals(selected), "Invalid import changed selection");
+        try (Cursor rows = db.rawQuery("SELECT name FROM sqlite_master WHERE name='backup_import_seen'", null)) {
+            check(!rows.moveToFirst(), "Invalid import left staging schema");
+        }
     }
 
     private void exercise() throws Exception {
         Context protectedStorage = getTargetContext().createDeviceProtectedStorageContext();
-        // Preserve DE storage even when ChatArchive asks for the application context.
         Context context = new ContextWrapper(protectedStorage) {
             @Override public Context getApplicationContext() { return this; }
         };
@@ -88,6 +91,11 @@ public final class BackupInstrumentation extends Instrumentation {
             reject(archive, encode(raw.replace("\"sessions\":45", "\"sessions\":46")), 90, 424, selected);
             reject(archive, encode(raw + "{}\n"), 90, 424, selected);
             reject(archive, encode(raw.replace("\"status\":\"complete\"", "\"status\":\"invalid\"")), 90, 424, selected);
+            reject(archive, encode(raw.replace("\"draft\":\"draft preserved\"", "\"draft\":\"draft preserved\",\"draft\":\"duplicate\"")), 90, 424, selected);
+            reject(archive, encode(raw.replace("\"version\":1", "\"version\":1.0")), 90, 424, selected);
+            reject(archive, encode(raw.replace("\"version\":1", "\"version\":\"1\"")), 90, 424, selected);
+            reject(archive, encode(raw.replace("\"version\":1", "\"version\":-1")), 90, 424, selected);
+            reject(archive, encode(raw.replace("\"draft\":\"draft preserved\"", "\"draft\":\"\\ud800\"")), 90, 424, selected);
             reject(archive, encode("{\"nested\":{\"x\":{}}}\n"), 90, 424, selected);
             reject(archive, new byte[]{(byte) 0xc3, 0x28, 0x0a}, 90, 424, selected);
             char[] large = new char[600002];

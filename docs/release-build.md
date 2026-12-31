@@ -1,37 +1,23 @@
 # Build release NeXa Dev
 
-Build type `release` berbeda dari `debug`: `debuggable=false`, `jniDebuggable=false`, R8/minify dan resource shrinking aktif. Identitas tetap `com.nexa.dev`, label `NeXa Dev`, minimum API 26. Endpoint bawaan tetap HTTPS `https://api.hainexa.com`; build release tidak mengaktifkan atau membuktikan backend production.
+Release: `debuggable=false`, `jniDebuggable=false`, R8/minify dan resource shrinking. Package `com.nexa.dev`, label `NeXa Dev`, min API 26, target 35. Origin tetap `https://api.hainexa.com`; build tidak mengaktifkan production.
 
-## Signing distribusi
+## Signing permanen
 
-Workflow `.github/workflows/release-build.yml` memakai empat GitHub Actions repository secrets berikut jika tersedia lengkap:
+Ikuti [provisioning pemilik](signing-permanent.md). Empat repository Secrets harus lengkap: `NEXA_RELEASE_KEYSTORE_BASE64`, `NEXA_RELEASE_STORE_PASSWORD`, `NEXA_RELEASE_KEY_ALIAS`, `NEXA_RELEASE_KEY_PASSWORD`. Tambahkan variable publik **NEXA_RELEASE_CERT_SHA256** dari sertifikat keystore yang sama. Script pemilik menyiapkan/memverifikasi semuanya tanpa password di argv/chat/source.
 
-- `NEXA_RELEASE_KEYSTORE_BASE64`: isi file keystore dalam Base64.
-- `NEXA_RELEASE_STORE_PASSWORD`: password keystore.
-- `NEXA_RELEASE_KEY_ALIAS`: alias private key.
-- `NEXA_RELEASE_KEY_PASSWORD`: password private key.
+Workflow dispatch `require_signed=true` default mewajibkan material permanen dan pin. Konfigurasi kosong/parsial atau pin invalid gagal. Push biasa dapat menghasilkan **UNSIGNED audit**, berlabel not-installable, bila keempat Secrets kosong. Tidak ada fallback debug/QA untuk artifact distribusi. Keystore CI berada di direktori privat runner sementara dan dihapus pada cleanup.
 
-Jangan menempelkan key/password di chat, source, issue atau artifact. Simpan backup keystore dan password di penyimpanan privat pemilik. Pembaruan aplikasi harus memakai sertifikat yang sama; key baru tidak dapat memperbarui APK lama yang memakai key berbeda. Jangan menghapus aplikasi/data untuk memaksa pembaruan.
+Key yang sama wajib dipakai untuk update instalasi lama. Jangan membuat key pengganti, uninstall atau menghapus data untuk memaksa update. Simpan backup key+password di media privat terenkripsi milik pemilik.
 
-Workflow tidak pernah memakai debug key atau membuat key distribusi sekali pakai sebagai pengganti. Jika semua secret belum tersedia, workflow menghasilkan APK **release unsigned**, dilabeli jelas dan belum dapat diinstal langsung. Konfigurasi parsial menyebabkan workflow gagal. Keystore CI hanya didekode ke direktori privat runner sementara dan dihapus setelah build.
+Build lokal memakai env `NEXA_RELEASE_STORE_FILE`, `NEXA_RELEASE_STORE_PASSWORD`, `NEXA_RELEASE_KEY_ALIAS`, `NEXA_RELEASE_KEY_PASSWORD` lalu `gradle --no-daemon :app:lintRelease :app:assembleRelease`. Tanpa semua env, unsigned; jika parsial, ditolak. Local build harus diverifikasi pin secara terpisah sebelum distribusi.
 
-Variabel lingkungan untuk build lokal/Gradle (keystore sudah berupa file):
+## Verifikasi dan gate
 
-- `NEXA_RELEASE_STORE_FILE`
-- `NEXA_RELEASE_STORE_PASSWORD`
-- `NEXA_RELEASE_KEY_ALIAS`
-- `NEXA_RELEASE_KEY_PASSWORD`
+Compiled manifest/metadata memeriksa package, label, launcher, SDK, non-debuggable, non-testOnly, cleartext OFF dan Android automatic backup OFF. Backup manual di layar Arsip tidak menyalakan automatic cloud backup.
 
-```sh
-gradle --no-daemon :app:lintRelease :app:assembleRelease
-```
+Signed APK wajib lolos apksigner, certificate SHA-256 cocok satu pin pemilik, v2 aktif, bukan subject debug/QA. Artifact menyertakan commit, SHA256SUMS APK, metadata manifest, signing-status dan signer publik bila signed. Hash ZIP artifact berbeda dari hash APK di SHA256SUMS.
 
-Tanpa seluruh variabel, build lokal release tetap unsigned. Tanpa salah satunya saat variabel lain terisi, konfigurasi ditolak. Tidak ada fallback ke `signingConfigs.debug`.
+Release runtime API 26/35 memakai APK yang sama. Jika unsigned, hanya salinan QA diberi key ephemeral untuk emulator disposable; salinan/key QA tidak diunggah. Artifact asli tetap unsigned. Mapping R8 tersimpan terpisah. Job **Release readiness gate** mensyaratkan build dan kedua smoke lulus; upload artifact saja tidak berarti release passed.
 
-## Verifikasi dan artifact
-
-Workflow memeriksa compiled manifest APK: package/label/min SDK/launcher benar, `debuggable`, `testOnly`, dan cleartext nonaktif, backup nonaktif. APK signed harus lolos `apksigner verify` dan tidak boleh memakai subject sertifikat Android Debug. Artifact menyertakan APK, metadata, commit, status signing, sertifikat publik bila signed, serta `SHA256SUMS`.
-
-Runtime smoke API 26 dan 35 memakai salinan APK release yang sama. Bila unsigned, hanya salinan QA sementara ditandatangani dengan key uji ephemeral agar bisa dipasang pada emulator disposable. Salinan/key QA itu **tidak diunggah** dan bukan artifact distribusi. APK di artifact tetap unsigned. Smoke ini memeriksa offline composer, draf/sesi setelah force-stop, Model Lab, dan kontrol lokal, bukan inferensi live.
-
-Mapping R8 disimpan sebagai artifact diagnostik terpisah untuk menelusuri crash versi release. APK release signed tidak otomatis berarti layanan production, autentikasi owner, atau seluruh fitur aplikasi sudah siap.
+Tes backup roundtrip/malformed rollback berjalan terpisah pada fixture Android. CI tidak membuktikan perangkat fisik, semua provider SAF/cloud, login owner atau inferensi live. Signed release pun tidak otomatis berarti ekosistem production siap.

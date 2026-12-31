@@ -1,0 +1,55 @@
+name: NeXa Dev rebuild verification
+on:
+  push:
+    branches: [mega-batch/nexa-dev-rebuild]
+permissions:
+  contents: read
+concurrency:
+  group: nexa-dev-rebuild-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false\n      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Preserve Model Lab checks
+        run: |
+          mkdir -p "$RUNNER_TEMP/checks"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/checks" app/src/main/java/com/nexa/dev/Lab.java checks/LabCheck.java
+          java -cp "$RUNNER_TEMP/checks" com.nexa.f.LabCheck
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Ensure compile SDK 36 (target and minimum API unchanged)
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then sdkmanager "platforms;android-36"; fi
+      - name: Lint and assemble debug candidate
+        run: gradle --no-daemon :app:lintDebug :app:assembleDebug
+      - name: Verify candidate metadata and signature
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='com.nexa.f'" badging.txt
+          grep -F "application-label:'NeXa Dev'" badging.txt
+          grep -F "sdkVersion:'26'" badging.txt
+          grep -F "launchable-activity: name='com.nexa.f.ChatActivity'" badging.txt
+          "$tools/apksigner" verify --verbose "$apk"
+          mkdir out
+          cp "$apk" out/NeXa-Dev-rebuild-debug.apk
+          cp badging.txt out/
+          printf '%s\n' "$GITHUB_SHA" > out/commit.txt
+          (cd out && sha256sum *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeXa-Dev-rebuild-debug-${{ github.sha }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7

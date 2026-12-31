@@ -2,20 +2,29 @@ package com.nexa.dev;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Arrays;
 
 /** Explicit SAF documents only. Chat and Studio are separate additive backup formats. */
 public final class ChatBackupActivity extends Activity {
     private static final int EXPORT = 9101, IMPORT = 9102, STUDIO_EXPORT = 9103, STUDIO_IMPORT = 9104;
-    // Process-only coordinator survives screen rotation; never auto-retry after process death.
+    private static final int ENCRYPTED = 4;
     private static volatile boolean transferring;
     private static volatile String lastOutcome = "";
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -28,9 +37,11 @@ public final class ChatBackupActivity extends Activity {
     };
     private ChatPane pane;
     private boolean picking;
+    private AlertDialog passwordDialog;
 
-    private static boolean studio(int request) { return request == STUDIO_EXPORT || request == STUDIO_IMPORT; }
-    private static boolean exporting(int request) { return request == EXPORT || request == STUDIO_EXPORT; }
+    private static boolean encrypted(int request) { return request > STUDIO_IMPORT; }
+    private static boolean exporting(int request) { return ((request - EXPORT) & 1) == 0; }
+    private static boolean studio(int request) { return ((request - EXPORT) & 2) != 0; }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -52,117 +63,190 @@ public final class ChatBackupActivity extends Activity {
         LinearLayout body = pane.column();
         scroll.addView(body);
         pane.root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        pane.text(body, "Backup privat · dua format terpisah", 18, ChatPane.TEXT);
-        pane.text(body, "File berisi teks biasa, bukan backup terenkripsi. Pilih penyimpanan privat. Penyedia file/cloud dapat menyinkronkan isinya. Token gateway dan secret provider tidak disertakan.", 15, ChatPane.WARN);
-        pane.text(body, "Riwayat chat dan draf", 18, ChatPane.MINT);
-        pane.text(body, "Impor menambah salinan sesi baru, tanpa menghapus riwayat lama atau mengirim ulang pesan.", 15, ChatPane.MUTED);
-        pane.button(body, "Ekspor riwayat", true, enabled, () -> confirmExport(false));
-        pane.button(body, "Impor salinan riwayat", false, enabled, () -> pick(IMPORT));
-        pane.text(body, "Workspace, prompt, memory dan lampiran teks", 18, ChatPane.MINT);
-        pane.text(body, "Backup Studio terpisah dari riwayat. Impor menambah salinan workspace dengan ID baru, tidak mengubah chat atau menerapkan konteks ke draf.", 15, ChatPane.MUTED);
-        pane.button(body, "Ekspor Studio", true, enabled, () -> confirmExport(true));
-        pane.button(body, "Impor salinan Studio", false, enabled, () -> pick(STUDIO_IMPORT));
+        pane.text(body, "Backup privat · Chat dan Studio terpisah", 18, ChatPane.TEXT);
+        pane.text(body, "Gunakan format terenkripsi. Format lama berisi teks biasa. Kedua format tidak menyertakan token gateway atau secret provider yang disimpan aplikasi.", 15, ChatPane.WARN);
+        section(body, false, enabled);
+        section(body, true, enabled);
         pane.install();
     }
 
-    private void confirmExport(boolean studio) {
-        new AlertDialog.Builder(this).setTitle(studio ? "Ekspor teks Studio?" : "Ekspor teks chat?")
-                .setMessage(studio
-                        ? "Semua workspace, prompt, memory manual dan lampiran teks akan ditulis dalam plaintext. Ini file terpisah dari backup chat. Jangan simpan di tempat publik."
-                        : "Semua sesi dan draf akan ditulis ke dokumen pilihanmu dalam plaintext. Workspace Studio memakai backup terpisah. Jangan simpan di tempat publik.")
+    private void section(LinearLayout body, boolean isStudio, boolean enabled) {
+        String label = isStudio ? "Studio" : "riwayat";
+        int export = isStudio ? STUDIO_EXPORT : EXPORT;
+        int restore = isStudio ? STUDIO_IMPORT : IMPORT;
+        pane.text(body, isStudio ? "Workspace, prompt, memori dan lampiran teks" : "Riwayat chat dan draf", 18, ChatPane.MINT);
+        pane.button(body, "Ekspor " + label + " terenkripsi", true, enabled, () -> pick(export + ENCRYPTED));
+        pane.button(body, "Impor " + label + " terenkripsi", false, enabled, () -> pick(restore + ENCRYPTED));
+        pane.text(body, "Format lama · JSONL tanpa enkripsi", 14, ChatPane.WARN);
+        pane.button(body, "Ekspor " + label, false, enabled, () -> confirmLegacyExport(export));
+        pane.button(body, "Impor salinan " + label, false, enabled, () -> pick(restore));
+    }
+
+    private void confirmLegacyExport(int request) {
+        new AlertDialog.Builder(this).setTitle(studio(request) ? "Ekspor teks Studio?" : "Ekspor teks chat?")
+                .setMessage("Dokumen ini dapat dibaca tanpa kata sandi. Penyedia file bisa menyinkronkan isinya. Pilih lokasi privat atau batalkan dan gunakan ekspor terenkripsi.")
                 .setNegativeButton("Batal", null)
-                .setPositiveButton("Pilih lokasi privat", (d, n) -> pick(studio ? STUDIO_EXPORT : EXPORT)).show();
+                .setPositiveButton("Pilih lokasi privat", (d, n) -> pick(request)).show();
     }
 
     private void pick(int code) {
         if (transferring || picking) return;
         Intent intent = new Intent(exporting(code) ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType(exporting(code) ? "application/x-ndjson" : "*/*");
-        if (exporting(code)) intent.putExtra(Intent.EXTRA_TITLE, studio(code) ? "NeXa-studio-backup.jsonl" : "NeXa-chat-backup.jsonl");
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(!exporting(code) ? "*/*" : encrypted(code) ? "application/octet-stream" : "application/x-ndjson");
+        if (exporting(code)) {
+            String name = studio(code) ? "NeXa-studio-backup" : "NeXa-chat-backup";
+            intent.putExtra(Intent.EXTRA_TITLE, name + (encrypted(code) ? ".nexabackup" : ".jsonl"));
+        }
         picking = true;
-        render("Pilih dokumen melalui penyedia file Android.");
+        render("Pilih dokumen lewat pemilih file Android.");
         try { startActivityForResult(intent, code); }
         catch (android.content.ActivityNotFoundException | SecurityException error) {
             picking = false;
-            render("Pemilih dokumen belum tersedia. Tidak ada data yang diubah.");
+            render("Pemilih dokumen belum tersedia.");
         }
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != EXPORT && request != IMPORT && request != STUDIO_EXPORT && request != STUDIO_IMPORT) return;
+        if (request < EXPORT || request > STUDIO_IMPORT + ENCRYPTED) return;
         picking = false;
         Uri uri = data == null ? null : data.getData();
         if (result != RESULT_OK || uri == null || !"content".equals(uri.getScheme())) {
-            render("Operasi dibatalkan. Data tetap utuh.");
+            render("Operasi dibatalkan.");
             return;
         }
-        if (!exporting(request)) {
-            render("");
-            new AlertDialog.Builder(this).setTitle(studio(request) ? "Tambah salinan Studio?" : "Tambah salinan riwayat?")
-                    .setMessage(studio(request)
-                            ? "Hanya gunakan backup Studio tepercaya. Workspace, prompt/memory dan dokumen ditambah sebagai salinan baru. Chat dan draf tidak diubah. Mengimpor dua kali membuat dua salinan. Tidak ada file diunggah atau instruksi dijalankan."
-                            : "Gunakan hanya backup chat tepercaya. Sesi ditambahkan dengan ID lokal baru. Impor dua kali membuat dua salinan. Tidak ada pesan dikirim ke server.")
-                    .setNegativeButton("Batal", null)
-                    .setPositiveButton("Impor salinan", (d, n) -> transfer(uri, request)).show();
-        } else transfer(uri, request);
+        render("");
+        if (encrypted(request)) promptPassword(uri, request);
+        else if (exporting(request)) transfer(uri, request, null);
+        else new AlertDialog.Builder(this).setTitle(studio(request) ? "Tambah salinan Studio?" : "Tambah salinan riwayat?")
+                .setMessage("Impor file JSONL lama hanya dari sumber tepercaya. Data masuk sebagai salinan baru; tidak ada isinya yang dikirim atau dijalankan.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Impor salinan", (d, n) -> transfer(uri, request, null)).show();
     }
 
-    private void transfer(Uri uri, int request) {
-        if (transferring || isFinishing() || isDestroyed()) return;
+    private EditText passwordField(LinearLayout form, String hint) {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        field.setSaveEnabled(false);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(257)});
+        field.setHint(hint);
+        form.addView(field);
+        return field;
+    }
+
+    private static char[] copyPassword(EditText field) {
+        Editable text = field.getText();
+        char[] copy = new char[text.length()];
+        text.getChars(0, text.length(), copy, 0);
+        return copy;
+    }
+
+    private void promptPassword(Uri uri, int request) {
+        boolean export = exporting(request);
+        LinearLayout form = pane.column();
+        form.setPadding(pane.dp(20), pane.dp(6), pane.dp(20), pane.dp(6));
+        EditText first = passwordField(form, "Kata sandi backup");
+        EditText repeat = export ? passwordField(form, "Ulangi kata sandi") : null;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(export ? "Lindungi backup" : "Impor backup terenkripsi")
+                .setMessage(export ? "Gunakan kata sandi unik 12–256 karakter dan simpan terpisah. Pembatalan bisa menyisakan file kosong."
+                        : "Masukkan kata sandi file. Impor hanya menambah salinan; tidak mengirim pesan atau menjalankan isi file.")
+                .setView(form).setNegativeButton("Batal", null)
+                .setPositiveButton(export ? "Enkripsi dan ekspor" : "Verifikasi dan impor", null).create();
+        passwordDialog = dialog;
+        if (dialog.getWindow() != null) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(d -> {
+            first.getText().clear();
+            if (repeat != null) repeat.getText().clear();
+            passwordDialog = null;
+        });
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            char[] secret = copyPassword(first);
+            char[] check = repeat == null ? null : copyPassword(repeat);
+            boolean nonblank = false;
+            for (char c : secret) nonblank |= !Character.isWhitespace(c) && !Character.isSpaceChar(c);
+            boolean valid = nonblank && EncryptedArchive.validPassword(secret);
+            boolean matches = check == null || Arrays.equals(secret, check);
+            EncryptedArchive.clear(check);
+            if (!valid || !matches) {
+                EncryptedArchive.clear(secret);
+                if (!valid) first.setError("Masukkan 12–256 karakter, bukan hanya spasi.");
+                else if (repeat != null) repeat.setError("Kata sandi tidak sama.");
+                return;
+            }
+            dialog.dismiss();
+            transfer(uri, request, secret);
+        }));
+        dialog.show();
+    }
+
+    private void transfer(Uri uri, int request, char[] password) {
+        if (transferring || isFinishing() || isDestroyed()) {
+            EncryptedArchive.clear(password);
+            return;
+        }
         transferring = true;
         lastOutcome = "";
         render(exporting(request) ? "Mengekspor salinan…" : "Memeriksa dan mengimpor…");
         ui.postDelayed(monitor, 350);
-        // Use application context and operation-local helpers, independent of Activity lifetime.
-        android.content.Context context = getApplicationContext();
+        Context context = getApplicationContext();
         ChatActivity.DISK.execute(() -> {
-            String notice;
             try {
-                long count = 0;
-                if (studio(request)) {
-                    try (StudioStore store = new StudioStore(context)) {
-                        store.initialize();
-                        if (exporting(request)) {
-                            try (OutputStream output = context.getContentResolver().openOutputStream(uri, "w")) {
-                                if (output == null) throw new java.io.IOException("No document stream");
-                                StudioBackup.exportArchive(store, output);
-                            }
-                        } else try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-                            if (input == null) throw new java.io.IOException("No document stream");
-                            count = StudioBackup.importArchive(store, input);
-                        }
-                    }
-                } else try (ChatArchive archive = new ChatArchive(context)) {
-                    archive.initializeFromPreferences(context.getSharedPreferences("nexa_chat", MODE_PRIVATE));
-                    if (exporting(request)) {
-                        try (OutputStream output = context.getContentResolver().openOutputStream(uri, "w")) {
-                            if (output == null) throw new java.io.IOException("No document stream");
-                            ChatBackup.exportArchive(archive, output);
-                        }
-                    } else try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-                        if (input == null) throw new java.io.IOException("No document stream");
-                        count = ChatBackup.importArchive(archive, input);
+                long count = runTransfer(context, uri, request, password);
+                lastOutcome = exporting(request) ? "Ekspor selesai. Simpan file secara privat."
+                        : "Impor selesai: " + count + (studio(request) ? " salinan workspace ditambahkan." : " salinan sesi ditambahkan.");
+            } catch (Exception error) {
+                lastOutcome = exporting(request) ? "Ekspor tidak selesai. Dokumen mungkin kosong atau parsial."
+                        : "Impor tidak dapat dikonfirmasi. Periksa format, kata sandi, dan daftar salinan sebelum mencoba lagi.";
+            } finally {
+                EncryptedArchive.clear(password);
+                transferring = false;
+            }
+        });
+    }
+
+    private static long runTransfer(Context context, Uri uri, int request, char[] password) throws Exception {
+        if (encrypted(request) != (password != null)) throw new IllegalArgumentException("Archive mode mismatch");
+        if (studio(request)) {
+            try (StudioStore store = new StudioStore(context)) {
+                if (!exporting(request)) {
+                    try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+                        return BackupDocument.restoreStudio(store, input, password);
                     }
                 }
-                notice = exporting(request) ? "Ekspor selesai. Simpan file privat dan verifikasi dengan impor salinan."
-                        : "Impor selesai: " + count + (studio(request) ? " salinan workspace ditambahkan. Chat tidak diubah." : " salinan sesi ditambahkan. Pesan tidak dikirim ulang.");
-            } catch (Exception error) {
-                notice = exporting(request) ? "Ekspor belum selesai. Dokumen mungkin parsial; data lokal tidak dihapus."
-                        : "Impor tidak selesai. Data impor invalid dibatalkan; data lama tidak dihapus. Muat ulang untuk memeriksa keadaan.";
+                store.initialize();
+                try (OutputStream output = context.getContentResolver().openOutputStream(uri, "wt")) {
+                    BackupDocument.exportTo(output, password, stream -> StudioBackup.exportArchive(store, stream));
+                }
             }
-            lastOutcome = notice;
-            transferring = false;
-        });
+        } else try (ChatArchive archive = new ChatArchive(context)) {
+            if (!exporting(request)) {
+                try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+                    return BackupDocument.restoreChat(archive, input, password);
+                }
+            }
+            archive.initializeFromPreferences(context.getSharedPreferences("nexa_chat", MODE_PRIVATE));
+            try (OutputStream output = context.getContentResolver().openOutputStream(uri, "wt")) {
+                BackupDocument.exportTo(output, password, stream -> ChatBackup.exportArchive(archive, stream));
+            }
+        }
+        return 0;
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("picking", picking);
         super.onSaveInstanceState(state);
     }
+    @Override protected void onStop() {
+        if (passwordDialog != null) passwordDialog.dismiss();
+        super.onStop();
+    }
     @Override protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 }
-

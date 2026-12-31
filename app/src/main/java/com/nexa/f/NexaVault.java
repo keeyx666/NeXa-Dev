@@ -157,19 +157,15 @@ final class NexaVault extends VaultDatabase {
     }
 
     void updateConversation(JSONObject conv) {
-        try {
-            JSONArray msgs = conv.optJSONArray("messages");
-            ContentValues v = new ContentValues();
-            v.put("title", conv.optString("title", "Percakapan baru"));
-            v.put("preview", conv.optString("preview", ""));
-            v.put("updated", conv.optLong("updated", System.currentTimeMillis()));
-            v.put("messages_json", (msgs == null ? new JSONArray() : msgs).toString());
-            int rows = getWritableDatabase().update("conversations", v, "id = ?",
-                    new String[]{conv.optString("id")});
-            if (rows == 0) insertConversation(conv);
-        } catch (JSONException e) {
-            throw new SecurityException("Data percakapan tidak valid");
-        }
+        JSONArray msgs = conv.optJSONArray("messages");
+        ContentValues v = new ContentValues();
+        v.put("title", conv.optString("title", "Percakapan baru"));
+        v.put("preview", conv.optString("preview", ""));
+        v.put("updated", conv.optLong("updated", System.currentTimeMillis()));
+        v.put("messages_json", (msgs == null ? new JSONArray() : msgs).toString());
+        int rows = getWritableDatabase().update("conversations", v, "id = ?",
+                new String[]{conv.optString("id")});
+        if (rows == 0) insertConversation(conv);
     }
 
     // ------------------------------------------------------------------

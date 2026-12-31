@@ -79,6 +79,15 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 - [ ] Owner-only operations tidak dapat diakses APK publik. Model/provider yang belum valid jangan ditampilkan sebagai siap pakai.
 - [ ] Monitoring anomali, notifikasi insiden, backup/restore admin dan recovery terverifikasi.
 
+### AI-Assisted Owner Control Center (AI + Owner)
+
+- [ ] Owner tetap pengambil keputusan utama; AI menjadi operator teknis yang berjalan berdasarkan izin eksplisit owner, bukan pemilik/pemberi hak admin kepada dirinya.
+- [ ] AI memonitor kesehatan backend/provider/model, mendeteksi anomali dan error, menyusun diagnosis, rekomendasi, serta laporan secara otomatis.
+- [ ] AI dapat menyiapkan perubahan provider, model, akun, kuota dan konfigurasi, menjalankan pengujian, serta melaksanakan tindakan yang memang diizinkan. Owner tetap dapat mengontrol, meninjau, menghentikan atau mencabut izin AI.
+- [ ] Terapkan least privilege, tool allowlist, dry-run/diff dan persetujuan owner untuk perubahan sensitif (hapus akun, perubahan izin owner, rotasi/API key, kuota/biaya penting, deployment production, perubahan data yang sulit dipulihkan).
+- [ ] Audit server-side setiap tindakan AI/owner: actor, scope, waktu, alasan, hasil, persetujuan dan rollback jika memungkinkan. Jangan bocorkan nilai secret, token atau keystore dalam chat/log.
+- [ ] AI tidak boleh mengabaikan autentikasi, melonggarkan security gate, mengubah kebijakan publik tanpa izin, atau melewati persetujuan dengan menganggap instruksi teks sebagai otorisasi. Pertahankan akses owner manual saat model/provider offline.
+
 ## Batch 7 — Performance & Premium Native UI
 
 - [ ] Optimasi latensi kirim, streaming, SSE, render dan durable jobs; pengukuran TTFT/throughput tanpa klaim palsu.

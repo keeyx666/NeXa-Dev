@@ -105,6 +105,10 @@ def exercise():
     ui.expect('Mulai dari draf lokal')
     ui.tap('Sesi chat')
     ui.tap('Sesi lebih lama', clazz='android.widget.Button')
+    ui.expect(TITLE, list_item=True)
+    ui.tap('Sesi terbaru', clickable=False, list_item=True)
+    ui.expect('Legacy session 39', list_item=True)
+    ui.tap('Sesi lebih lama', clazz='android.widget.Button')
     ui.tap(TITLE, clickable=False, list_item=True)
     ui.expect(DRAFT, clazz='android.widget.TextView')
     stop()
@@ -121,7 +125,7 @@ def exercise():
         assert db.execute('SELECT status, job_id FROM messages WHERE sid=?', (durable['id'],)).fetchall() == [
             ('pending', job_id)]
     assert old_snapshot() == original, 'Successful migration changed legacy input'
-    print('PASS: atomic legacy import, intact old snapshot, cold restart, page navigation, 41 sessions and 201 messages')
+    print('PASS: atomic legacy import, intact old snapshot, cold restart, two-way page navigation, 41 sessions and 201 messages')
 
 
 def run(api):

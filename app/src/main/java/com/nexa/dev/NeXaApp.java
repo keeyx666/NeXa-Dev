@@ -251,7 +251,7 @@ public final class NeXaApp extends Activity {
         String title = activeConversation != null ? activeConversation.optString("title", "Percakapan") : "Percakapan baru";
         text(head, title, 22, C_TEXT, true);
         String who = activeProvider == null ? "Mode Demo (offline)"
-                : activeProvider.optString("name", "?") + " \u00b7 " + activeProvider.optString("model", "model belum dipilih");
+                : activeProvider.optString("name", "?") + " \u00b7 " + activeProvider.optString("model", "model belum dipilih"));
         text(head, who, 13, C_MUTED, false);
         root.addView(head);
 
@@ -550,7 +550,7 @@ public final class NeXaApp extends Activity {
             JSONArray models = activeProvider.optJSONArray("models");
             if (models != null) {
                 for (int i = 0; i < models.length(); i++) {
-                    String m = models.optString(i);
+                    final String m = models.optString(i);
                     boolean selected = m.equals(activeProvider.optString("model", ""));
                     LinearLayout card = col();
                     paint(card, selected ? C_PANEL_2 : C_PANEL, 14);
@@ -558,10 +558,12 @@ public final class NeXaApp extends Activity {
                     LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
                     clp.setMargins(0, dp(4), 0, dp(4));
                     card.setOnClickListener(v -> {
-                        activeProvider.put("model", m);
-                        providers.save(activeProvider.optString("name", ""), activeProvider.optString("baseUrl", ""),
-                                activeProvider.optString("apiKey", ""), activeProvider.optJSONArray("models"));
-                        activeProvider = providers.find(activeProvider.optString("id"));
+                        try {
+                            activeProvider.put("model", m);
+                            providers.save(activeProvider.optString("name", ""), activeProvider.optString("baseUrl", ""),
+                                    activeProvider.optString("apiKey", ""), activeProvider.optJSONArray("models"));
+                            activeProvider = providers.find(activeProvider.optString("id"));
+                        } catch (JSONException ignored) {}
                         navigate(SCREEN_MODELS);
                     });
                     body.addView(card, clp);
@@ -601,7 +603,9 @@ public final class NeXaApp extends Activity {
                 runOnUiThread(() -> {
                     JSONObject fresh = providers.find(p.optString("id"));
                     if (fresh != null) {
-                        fresh.put("models", models);
+                        try {
+                            fresh.put("models", models);
+                        } catch (JSONException ignored) {}
                         providers.save(fresh.optString("name", ""), fresh.optString("baseUrl", ""), fresh.optString("apiKey", ""), models);
                         activeProvider = providers.find(p.optString("id"));
                     }
@@ -657,14 +661,24 @@ public final class NeXaApp extends Activity {
                         .put("baseUrl", baseUrl)
                         .put("apiKey", apiKey)
                         .put("models", models == null ? new JSONArray() : models);
+                all = replaceByName(all, name, p);
+                writeAll(all);
             } catch (JSONException e) { return null; }
+            return p;
+        }
+
+        private List<JSONObject> replaceByName(List<JSONObject> all, String name, JSONObject p) {
             boolean replaced = false;
             for (int i = 0; i < all.size(); i++) {
                 if (all.get(i).optString("name").equalsIgnoreCase(name)) { all.set(i, p); replaced = true; break; }
             }
             if (!replaced) all.add(p);
-            try { prefs.edit().putString(KEY_PROVIDERS, new JSONArray(all).toString()).apply(); } catch (JSONException ignored) {}
-            return p;
+            return all;
+        }
+
+        private void writeAll(List<JSONObject> all) {
+            JSONArray arr = new JSONArray(all);
+            prefs.edit().putString(KEY_PROVIDERS, arr.toString()).apply();
         }
 
         void remove(JSONObject p) {
@@ -672,7 +686,7 @@ public final class NeXaApp extends Activity {
             for (int i = 0; i < all.size(); i++) {
                 if (all.get(i).optString("id").equals(p.optString("id"))) { all.remove(i); break; }
             }
-            try { prefs.edit().putString(KEY_PROVIDERS, new JSONArray(all).toString()).apply(); } catch (JSONException ignored) {}
+            writeAll(all);
         }
     }
 

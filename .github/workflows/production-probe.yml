@@ -1,0 +1,55 @@
+name: NeXa production read-only gate
+on:
+  push:
+    branches: [mega-batch/nexa-dev-rebuild]
+    paths:
+      - 'scripts/gateway_probe.py'
+      - '.github/workflows/production-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nexa-production-probe-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  probe:
+    name: Verify fixed-host DNS TLS health and anonymous denial
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run read-only HTTPS gate without any production secret
+        id: probe
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p production-evidence
+          python scripts/gateway_probe.py > production-evidence/probe.json
+          status=$?
+          cat production-evidence/probe.json
+          printf '%s\n' "$GITHUB_SHA" > production-evidence/commit.txt
+          date -u +%Y-%m-%dT%H:%M:%SZ > production-evidence/checked-at.txt
+          {
+            echo '## Production evidence — not a deployment'
+            echo 'Host: api.hainexa.com. Fixed HTTPS GET requests only; no credentials, redirects, jobs, DNS changes, or inference.'
+            echo "Commit: $GITHUB_SHA"
+            if [ "$status" -eq 0 ]; then
+              echo 'Read-only gate passed. This does NOT verify owner login, worker configuration, live inference or production recovery.'
+            else
+              echo '**Production gate FAILED. Inspect sanitized probe.json; do not represent CI builds as a live backend.**'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Preserve sanitized evidence even when the production gate fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeXa-production-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: production-evidence/
+          if-no-files-found: error
+          retention-days: 14

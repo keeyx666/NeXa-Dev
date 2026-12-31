@@ -251,7 +251,7 @@ public final class NeXaApp extends Activity {
         String title = activeConversation != null ? activeConversation.optString("title", "Percakapan") : "Percakapan baru";
         text(head, title, 22, C_TEXT, true);
         String who = activeProvider == null ? "Mode Demo (offline)"
-                : activeProvider.optString("name", "?") + " \u00b7 " + activeProvider.optString("model", "model belum dipilih"));
+                : activeProvider.optString("name", "?") + " \u00b7 " + activeProvider.optString("model", "model belum dipilih");
         text(head, who, 13, C_MUTED, false);
         root.addView(head);
 

@@ -1,15 +1,8 @@
 # NeXa Dev — checkpoint branch rebuild
 
-`mega-batch/nexa-dev-rebuild` berisi aplikasi owner `com.nexa.dev`, terpisah dari Nexa publik. Tidak ada merge ke `main` atau aktivasi production pada batch ini.
+Branch `mega-batch/nexa-dev-rebuild` adalah aplikasi owner `com.nexa.dev`, bukan Nexa publik. Tidak ada merge ke `main` atau deployment production dalam batch ini.
 
-## Terverifikasi
-
-- Commit [`84a8dbd`](https://github.com/keeyx666/NeXa-Dev/commit/84a8dbd028a960d8bbbb22e1265105dbb5b63d6b): [emulator API 26/35](https://github.com/keeyx666/NeXa-Dev/actions/runs/52868424344), [tes backend](https://github.com/keeyx666/NeXa-Dev/actions/runs/52868424365), dan [build/lint serta artifact debug](https://github.com/keeyx666/NeXa-Dev/actions/runs/52868424307#artifacts) lulus. Emulator mencakup alur offline, draf dua sesi, Model Lab, policy lokal, dan [durable job](resumable-chat-jobs.md) dengan fixture terpisah.
-- Commit [`c7b1b9c`](https://github.com/keeyx666/NeXa-Dev/commit/c7b1b9c37075eb18cd9ee11afff78752b98d5fdc): [tes backend](https://github.com/keeyx666/NeXa-Dev/actions/runs/52869863878) lulus untuk liveness, kesiapan baca SQLite, dan backup privat. Ini implementasi operasional, bukan deployment.
-
-## Batas yang masih berlaku
-
-- Riwayat layar berhalaman 40 pesan. Penyimpanan masih snapshot maksimum 40 sesi, 200 pesan per sesi, 64.000 unit UTF-16 per pesan, dan 1.000.000 unit UTF-16 per snapshot. Target berikutnya: migrasi lokal transaksional ke SQLite, paginasi berdasarkan ID pesan, dan pembatasan konteks gateway yang independen. Jangan hapus snapshot lama sebelum hasil migrasi diverifikasi.
-- Owner Console masih draft lokal. Kontrol model, fitur, dan akses Nexa publik memerlukan API owner terautentikasi, audit server dan rollback sebelum bisa diaktifkan.
-- [Staging](gateway-runtime.md) masih menunggu hosting, TLS, penerbit sesi owner tepercaya, volume privat, dan verifikasi Xemarux. Batas lonjakan trafik dan antrean, heartbeat worker, retensi, dan latihan restore masih harus disiapkan sebelum buka akses publik.
-- Attachment, workspace, memory/prompt, MCP, backup/restore Android, signing distribusi, dan Nexa publik belum selesai. APK debug bukan rilis production.
+- Pemulihan job Android tanpa kirim ulang dibuktikan di [CI API 26/35](https://github.com/keeyx666/NeXa-Dev/actions/runs/52868424344) pada penyimpanan lama. Suite yang sama tetap dijalankan setelah perpindahan ke SQLite, bersama uji [migrasi arsip](local-chat-archive.md). [Build/lint dan APK debug untuk integrasi SQLite](https://github.com/keeyx666/NeXa-Dev/actions/runs/52878429695#artifacts) lulus; lihat workflow emulator untuk status uji per commit.
+- Gateway punya probe HTTP/baca SQLite, batas job aktif, backup privat, dan [retensi hasil](job-result-retention.md) yang tidak mengulang pekerjaan lama. Ini bukan bukti staging aktif. Heartbeat worker, uji pemulihan di host staging, penerbit sesi owner, HTTPS dan inferensi Xemarux live masih perlu disiapkan.
+- [Owner Console](owner-console.md) membaca katalog dan dapat mengelola revisi kebijakan, audit serta rollback jika API staging diaktifkan. Kebijakan tidak membuka inferensi publik; otorisasi pengguna Nexa publik belum diterapkan.
+- Lampiran, workspace, memory/prompt, MCP, backup/restore riwayat Android, signing distribusi dan Nexa publik belum selesai. APK debug bukan rilis production.

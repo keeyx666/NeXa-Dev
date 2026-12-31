@@ -1,5 +1,4 @@
 import base64
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -73,10 +72,12 @@ class OwnerProvisioningTests(unittest.TestCase):
     def test_secrets_use_stdin_and_failure_is_not_retried(self):
         calls = []
         def fake(command, **options):
+            import json
             calls.append((command, options))
             if command[1:3] == ['secret', 'list']:
-                import json
                 return json.dumps([{'name': name} for name in NAMES]).encode()
+            if command[1:3] == ['variable', 'list']:
+                return json.dumps([{'name': 'NEXA_RELEASE_CERT_SHA256', 'value': 'a' * 64}]).encode()
             return b''
         with patch('scripts.signing_setup.run', side_effect=fake):
             upload(('private-b64', 'private-store', 'alias', 'private-key'), 'a' * 64)

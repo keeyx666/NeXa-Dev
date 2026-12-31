@@ -1,0 +1,15 @@
+[Unit]
+Description=NeXa gateway (WSGI)
+After=network.target
+
+[Service]
+Type=notify
+User=nexa
+WorkingDirectory=/opt/nexa
+ExecStart=/opt/nexa/venv/bin/gunicorn -c deploy/gunicorn.conf.py gateway.runtime:create_application()
+Restart=on-failure
+RestartSec=5
+EnvironmentFile=/etc/nexa/gateway.env
+
+[Install]
+WantedBy=multi-user.target

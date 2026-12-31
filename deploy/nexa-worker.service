@@ -1,0 +1,15 @@
+[Unit]
+Description=NeXa durable job worker
+After=network.target
+
+[Service]
+Type=simple
+User=nexa
+WorkingDirectory=/opt/nexa
+ExecStart=/opt/nexa/venv/bin/python -m gateway.worker
+Restart=on-failure
+RestartSec=5
+EnvironmentFile=/etc/nexa/gateway.env
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,29 @@
+name: NeXa gateway deploy check
+on:
+  push:
+    branches: [mega-batch/nexa-dev-rebuild]
+    paths:
+      - 'gateway/**'
+      - 'deploy/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile gateway modules
+        run: python -m compileall -q gateway
+      - name: Verify deployment templates are present
+        run: |
+          test -s deploy/gunicorn.conf.py
+          test -s deploy/nexa-gateway.service
+          test -s deploy/nexa-worker.service
+          test -s deploy/nginx-api.conf

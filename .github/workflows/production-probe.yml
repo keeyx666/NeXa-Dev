@@ -1,0 +1,27 @@
+name: NeXa production read-only gate
+on:
+  push:
+    branches: [mega-batch/nexa-dev-rebuild]
+    paths:
+      - 'scripts/gateway_probe*.py'
+      - '.github/workflows/production-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nexa-production-probe-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  probe:
+    name: Verify fixed-host DNS TLS health and anonymous denial
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run read-only production probe
+        run: python scripts/gateway_probe.py --host api.hainexa.com --read-only

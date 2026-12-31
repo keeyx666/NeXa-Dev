@@ -6,5 +6,4 @@
         <item name="android:statusBarColor">#0B0E14</item>
         <item name="android:navigationBarColor">#0B0E14</item>
     </style>
-    <string name="app_name">NeXa Dev</string>
 </resources>

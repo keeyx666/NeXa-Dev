@@ -1,0 +1,98 @@
+# NeXa Dev — Ultimate Roadmap
+
+Tanggal handoff: 31 Desember 2026. Branch aktif: `mega-batch/nexa-dev-rebuild`; repository `keeyx666/NeXa-Dev`. APK owner native Android Java: `com.nexa.dev` (minimum API 26, target API 35, compile SDK 36). NeXa publik adalah APK terpisah dengan package ID, signing identity dan izin publik sendiri; jangan mengubah package owner, jangan gabungkan kedua APK.
+
+## Instruksi mulai sesi baru
+
+Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
+
+1. Baca file ini, `README.md`, `docs/rebuild-checkpoint.md`, `docs/android-data-security.md` dan `docs/signing-permanent.md`. Audit HEAD dan CI terbaru, bukan hanya checkpoint lama.
+2. Mulai dari pekerjaan yang belum selesai dengan prioritas Batch 1. Jangan mengulang fitur yang sudah tersedia; uji perubahan, commit, update checkpoint, verifikasi CI dan jelaskan blocker dengan jujur.
+3. Kerjakan khusus branch `mega-batch/nexa-dev-rebuild`. Jangan menyentuh `main`, repo KeeyX, membuat branch baru, atau melakukan deployment production tanpa arahan owner.
+4. NeXa Dev merupakan aplikasi AI pribadi dan pusat kontrol ekosistem NeXa. Semua autentikasi, izin owner/public, kebijakan model, kuota, API key dan billing ditegakkan server-side; jangan mempercayai role dari APK. Jangan commit credential, token, secret atau keystore ke Git/log/artifact publik.
+5. Gunakan desain native yang punya identitas NeXa sendiri. Pertahankan data user, migrasi yang aman, package, identitas signing, fungsi lama dan kompatibilitas update. Jangan hilangkan data, paksa uninstall, atau bypass integrity untuk mengejar CI hijau.
+6. Checklist di bawah adalah **target**. Hasil yang sudah tersedia harus dibuktikan ulang sesuai perubahan; jangan mengklaim seluruh checklist selesai atau provider/produksi siap hanya dari tes fixture.
+
+## Checkpoint aktual dari sesi ini
+
+- HEAD implementasi sebelum roadmap: `1706a401d5be47cf86c8c725518fb07b5b693c75` (SDK 36, SQLCipher 4.22.0, Keystore AES-GCM, migrasi Chat & Studio, backup exclusion, fail-closed release gate). Catatan: backup manual masih plaintext; jangan menganggap vault sudah terverifikasi atau perangkat rooted tidak bisa dimanipulasi.
+- [Rebuild verification](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677445) sukses. [Durable job checks](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677432) sukses. [Emulator smoke](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677427) masih berlangsung saat roadmap ditulis; cek lagi.
+- [Release run](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677428) **gagal gate**: build release sukses dan runtime API 26 sukses, tetapi [runtime API 35](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677428/job/163863385687) gagal menemukan elemen UI 'NeXa Dev' (dump UI kosong). Jangan asumsikan penyebabnya sebelum memeriksa diagnostic/logcat. **Prioritas berikutnya: investigasi dan perbaiki smoke/release API 35 tanpa melemahkan enkripsi atau gate.**
+- Setup signing Termux sudah dipush pada `8a2c8a0984e55525e3eca86f1c938bae89e0b0c9`. Provisioning keystore asli/Secrets harus dilakukan oleh owner secara privat sesuai dokumentasi; belum ada bukti signed distribution selesai. Jangan generate pengganti jika key asli sudah ada.
+- [Production gate](https://github.com/keeyx666/NeXa-Dev/actions/runs/52915659446) terakhir gagal `dns_resolution_failed`; DNS/TLS, anonymous denial, owner session, Xemarux live, recovery hosting masih harus diverifikasi. Jangan menyatakan backend 100% aman.
+- Gateway sekarang mendukung teks dan SSE/durable jobs. Owner tidak dikenai kuota internal (`nexa_usage_quota: null`), tetapi tetap tunduk pada batas provider serta batas keamanan teknis. Maksimum 200 pesan per request, anggaran konteks app sekitar 245.000 byte, request body terbatas. Tidak ada dukungan vision/image generation yang sudah terbukti. Xemarux adalah satu-satunya adapter aktif; jangan menjanjikan failover sebelum provider pengganti diotorisasi dan diuji.
+
+## Batch 1 — Security & Stability (kerjakan dahulu)
+
+- [ ] Perbaiki release runtime API 35 dan periksa hasil emulator terbaru.
+- [ ] Verifikasi migrasi data lama, vault SQLCipher + Android Keystore, cold reopen, ciphertext tamper rejection, recovery fail-closed, dan rollback tanpa penghapusan data.
+- [ ] Backup dan restore portable terenkripsi, verifikasi password/format dan atomic restore; pertahankan opsi impor data lama secara aman dengan persetujuan user.
+- [ ] Biometrik/PIN untuk akses Dev, device/session protection, MFA owner, revoke/rotate sesi, audit, least privilege dan pemisahan owner/public.
+- [ ] Signing distribusi permanen, verifikasi pin sertifikat, SHA-256 dan update tanpa uninstall. Jangan membuat key pengganti dari CI.
+- [ ] API key hanya di backend/secret manager; TLS, rate limit, pembatasan body, perlindungan penyalahgunaan, pemindaian dependency, log yang tidak membocorkan secret.
+- [ ] Audit backend, deployment/recovery/backup, monitor worker dan readiness. Verifikasi production DNS/TLS dan pemisahan akses; jangan deploy tanpa approval.
+- [ ] Regression tests Android API 26–36, terutama API 31/32 dan 35; CI lint/build/runtime harus lulus sebelum rilis.
+
+## Batch 2 — AI Core, Multi-Provider & Smart Routing
+
+- [ ] Multi-Provider Engine dengan adapter Xemarux dan provider lain yang resmi diotorisasi; konfigurasi sebagai owner.
+- [ ] Tambah, hapus, aktif/nonaktif provider dan model; daftar capability sebenarnya, katalog server, health check dan model availability.
+- [ ] Smart Model Router sesuai tugas, modality, capability, context budget dan preferensi owner.
+- [ ] Auto Failover, circuit breaker, timeout, backoff, graceful degradation; failover hanya melalui provider cadangan yang sudah diotorisasi, kompatibel dan aktif, tanpa replay ambigu/duplikasi tagihan atau output palsu.
+- [ ] Owner bebas kuota tambahan internal NeXa; tetap ikuti hak akses, biaya, rate limit, kapasitas dan kebijakan provider. Jangan mengklaim token tak terbatas.
+- [ ] Semua perubahan provider/model aman di backend tanpa harus memperbarui APK.
+
+## Batch 3 — Unlimited Conversation & Ultimate Memory
+
+- [ ] Memori persisten lintas chat, per proyek/workspace dan pilihan pengguna.
+- [ ] Context window menyesuaikan kemampuan dan limit model/provider.
+- [ ] Auto Compact, ringkasan percakapan, retrieval relevan, long-context/chunking; tidak menjanjikan context fisik tanpa batas.
+- [ ] Memori aktual dan fakta/ketidakpastian dibedakan; jangan memasukkan secret ke memori.
+- [ ] Pemulihan sesi setelah aplikasi ditutup, durable job resume, streaming teks konsisten, checkpoint otomatis dan perbaikan draft.
+- [ ] Riwayat, pagination, pencarian, pengelolaan, ekspor/impor, sinkron dan penghapusan yang dikendalikan pengguna.
+
+## Batch 4 — Multimodal AI
+
+- [ ] Analisis gambar dan screenshot dengan model vision; OCR.
+- [ ] Generate/edit gambar melalui capability dan endpoint provider yang benar.
+- [ ] Analisis video/audio; speech-to-text dan text-to-speech.
+- [ ] PDF, DOCX, XLSX, ZIP, source code; upload dan kelola banyak file, validasi MIME/ukuran/arsip, kompresi opsional dan izin yang wajar.
+- [ ] Preview native, progress, cancel, hasil tersimpan atau diunduh, error yang jelas; model yang tidak mendukung modality tidak dipaksa menerima input.
+- [ ] Perlindungan konten dan privasi, batas penggunaan sesuai capability/policy provider. Verifikasi live sebelum menyatakan fitur tersedia.
+
+## Batch 5 — Ultimate Agent Engine
+
+- [ ] Plan, execute, verify, recover untuk tugas bertahap, real-time agent activity dan pemulihan koneksi.
+- [ ] Coding assistant (audit repo, edit, debug, lint, test, build, verifikasi hasil).
+- [ ] GitHub integration dengan izin repo/branch; terminal sandbox dan izin per alat.
+- [ ] MCP Server Manager dengan registrasi, trust boundary, permission, secrets handling, schema validation dan audit.
+- [ ] Web Search dan Browser Agent yang terotorisasi; prompt injection defense dan persetujuan aksi sensitif.
+- [ ] Eksekusi paralel terbatas, checkpoint, cancel, resume, log transparan dan idempotency.
+- [ ] Build APK, hash, manifest dan verifikasi artifact; tidak mengakses credential secara sembarangan.
+
+## Batch 6 — Owner Control Center
+
+- [ ] Dashboard seluruh ekosistem NeXa, statistik transaksi request, provider health dan worker.
+- [ ] Manajemen akun pengguna, role dan permission, scope/subject/model, aktif/nonaktif model dan fitur publik.
+- [ ] Manajemen kuota publik, penggunaan token, trafik dan biaya provider; owner tidak memiliki quota NeXa tambahan.
+- [ ] Remote config, revisi kebijakan, maintenance mode, audit log dan rollback server-side.
+- [ ] Owner-only operations tidak dapat diakses APK publik. Model/provider yang belum valid jangan ditampilkan sebagai siap pakai.
+- [ ] Monitoring anomali, notifikasi insiden, backup/restore admin dan recovery terverifikasi.
+
+## Batch 7 — Performance & Premium Native UI
+
+- [ ] Optimasi latensi kirim, streaming, SSE, render dan durable jobs; pengukuran TTFT/throughput tanpa klaim palsu.
+- [ ] Markdown, source code, tabel, citation, copy/preview yang rapi.
+- [ ] Virtualisasi riwayat panjang, optimasi RAM/baterai/storage, network recovery dan background work terkendali.
+- [ ] UI native Android premium dengan brand NeXa sendiri, portrait/landscape, aksesibilitas, composer/keyboard, panel aktivitas dan penanganan error.
+- [ ] Pengujian performa dan regresi pada perangkat Android yang didukung; tidak menggunakan WebView untuk UI utama.
+
+## Batch 8 — Final Release & NeXa Public Integration
+
+- [ ] CI/CD, lint/unit/integration/security/runtime regression dan release signed. Verifikasi signer, SHA-256, manifest, artifact dan distribusi.
+- [ ] Update tanpa uninstall; backup, recovery dan rollback sesuai versi/schema dan signing yang kompatibel.
+- [ ] Dokumentasi penggunaan, operasi hosting, recovery, checkpoint akhir. Tidak ada credential dalam source/APK/artifact publik.
+- [ ] Setelah NeXa Dev stabil dan production gate lulus, rancang APK NeXa publik terpisah (package dan key berbeda; identitas final ditetapkan kemudian), tanpa APK owner, secret/provider key, atau admin privilege.
+- [ ] Public API hanya dibuka atas persetujuan owner setelah autentikasi publik, isolasi akun, model/fitur/kuota enforcement, safety policy, audit dan testing lulus.
+
+**Kriteria selesai:** setiap batch diberi bukti test/CI dan status sesuai hasil. Signed release hanya dinyatakan siap jika provisioning key owner, signature pin, build dan runtime gate semuanya lulus; production adalah gate terpisah. Tidak ada klaim 100% kebal hacker, token/provider unlimited, atau dukungan model/media tanpa verifikasi.

@@ -20,6 +20,8 @@ Build release R8/non-debuggable sudah disiapkan, tetapi **APK unsigned tidak dap
 
 ## Dokumentasi
 
+- [NeXa Dev — Ultimate Roadmap dan instruksi handoff](NEXA_DEV_ULTIMATE_ROADMAP.md)
+
 - [Batch implementasi dan blocker](docs/batch-implementation.md)
 - [Release dan verifikasi APK](docs/release-build.md)
 - [Gateway runtime](docs/gateway-runtime.md), [deployment/recovery](docs/deployment-recovery.md), [worker readiness](docs/worker-readiness.md)

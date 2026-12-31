@@ -1,7 +1,5 @@
 package com.nexa.dev;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -18,16 +16,12 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
-/** Password-protected, authenticated and bounded portable archive streams. */
+/** Portable v1 archive. Wrappers do not own the underlying document stream. */
 final class EncryptedArchive {
     private static final byte[] MAGIC = "NEXAENC1".getBytes(StandardCharsets.US_ASCII);
-    private static final int VERSION = 1;
-    private static final int SALT_BYTES = 16;
-    private static final int NONCE_BYTES = 12;
-    private static final int TAG_BITS = 128;
-    private static final int CHUNK_BYTES = 64 * 1024;
-    private static final int PBKDF2_ROUNDS = 210_000;
-    private static final long MAX_ARCHIVE_BYTES = 512L * 1024 * 1024;
+    private static final int CHUNK = 64 * 1024;
+    private static final long LIMIT = 512L * 1024 * 1024;
+    private static final int TAG = 16, END = -1;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private EncryptedArchive() { }
@@ -40,233 +34,185 @@ final class EncryptedArchive {
         if (password != null) Arrays.fill(password, '\0');
     }
 
-    static OutputStream encrypt(OutputStream output, char[] password) throws IOException {
-        if (output == null || !validPassword(password)) throw new IOException("Invalid backup password");
-        byte[] salt = new byte[SALT_BYTES];
-        RANDOM.nextBytes(salt);
+    private static byte[] derive(char[] password, byte[] salt) throws IOException {
+        if (!validPassword(password)) throw new IOException("Invalid backup password length");
+        PBEKeySpec spec = new PBEKeySpec(password, salt, 210_000, 256);
         try {
-            SecretKeySpec key = derive(password, salt);
-            DataOutputStream header = new DataOutputStream(output);
-            header.write(MAGIC);
-            header.writeByte(VERSION);
-            header.write(salt);
-            header.writeInt(CHUNK_BYTES);
-            header.flush();
-            return new EncryptingStream(output, key);
+            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
         } catch (GeneralSecurityException error) {
-            throw new IOException("Cannot initialize encrypted backup", error);
-        } finally {
-            Arrays.fill(salt, (byte) 0);
+            throw new IOException("Backup encryption unavailable", error);
+        } finally { spec.clearPassword(); }
+    }
+
+    static Writer encrypt(OutputStream output, char[] password) throws IOException {
+        byte[] salt = new byte[16];
+        RANDOM.nextBytes(salt);
+        byte[] key = derive(password, salt);
+        DataOutputStream out = new DataOutputStream(output);
+        try {
+            out.write(MAGIC);
+            out.writeByte(1);
+            out.write(salt);
+            out.writeInt(CHUNK);
+            return new Writer(out, key);
+        } catch (IOException | RuntimeException error) {
+            Arrays.fill(key, (byte) 0);
+            throw error;
         }
     }
 
     static InputStream decrypt(InputStream input, char[] password) throws IOException {
-        if (input == null || !validPassword(password)) throw new IOException("Invalid backup password");
-        DataInputStream header = new DataInputStream(input);
-        byte[] magic = new byte[MAGIC.length];
-        readFully(header, magic);
-        if (!Arrays.equals(magic, MAGIC) || header.readUnsignedByte() != VERSION) {
-            throw new IOException("Unsupported encrypted backup format");
+        DataInputStream in = new DataInputStream(input);
+        byte[] magic = new byte[MAGIC.length], salt = new byte[16];
+        in.readFully(magic);
+        if (!Arrays.equals(MAGIC, magic) || in.readUnsignedByte() != 1) {
+            throw new IOException("Unsupported backup format");
         }
-        byte[] salt = new byte[SALT_BYTES];
+        in.readFully(salt);
+        if (in.readInt() != CHUNK) throw new IOException("Invalid backup parameters");
+        return new Reader(in, derive(password, salt));
+    }
+
+    private static byte[] crypt(int mode, byte[] key, byte[] nonce, long seq, int size,
+                                boolean end, byte[] bytes, int count) throws IOException {
         try {
-            readFully(header, salt);
-            if (header.readInt() != CHUNK_BYTES) throw new IOException("Invalid encrypted backup parameters");
-            SecretKeySpec key = derive(password, salt);
-            return new DecryptingStream(input, key);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(mode, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG * 8, nonce));
+            cipher.updateAAD(ByteBuffer.allocate(13).putLong(seq).putInt(size).put((byte) (end ? 1 : 0)).array());
+            return cipher.doFinal(bytes, 0, count);
         } catch (GeneralSecurityException error) {
-            throw new IOException("Cannot initialize encrypted backup", error);
-        } finally {
-            Arrays.fill(salt, (byte) 0);
+            throw new IOException("Cannot authenticate backup segment", error);
         }
     }
 
-    private static SecretKeySpec derive(char[] password, byte[] salt) throws GeneralSecurityException {
-        PBEKeySpec spec = new PBEKeySpec(password, salt, PBKDF2_ROUNDS, 256);
-        try {
-            byte[] raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
-            return new SecretKeySpec(raw, "AES");
-        } finally {
-            spec.clearPassword();
-        }
-    }
+    static final class Writer extends OutputStream {
+        private final DataOutputStream out;
+        private final byte[] key, buffer = new byte[CHUNK];
+        private int used;
+        private long seq, accepted;
+        private boolean stopped, closed;
 
-    private static byte[] aad(long index, int length, boolean last) {
-        return ByteBuffer.allocate(13).putLong(index).putInt(length).put((byte) (last ? 1 : 0)).array();
-    }
-
-    private static byte[] seal(SecretKeySpec key, byte[] nonce, byte[] plain, long index, int length, boolean last)
-            throws GeneralSecurityException {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, nonce));
-        cipher.updateAAD(aad(index, length, last));
-        return cipher.doFinal(plain);
-    }
-
-    private static byte[] open(SecretKeySpec key, byte[] nonce, byte[] cipherText, long index, int length, boolean last)
-            throws GeneralSecurityException {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, nonce));
-        cipher.updateAAD(aad(index, length, last));
-        return cipher.doFinal(cipherText);
-    }
-
-    private static void readFully(InputStream input, byte[] target) throws IOException {
-        int offset = 0;
-        while (offset < target.length) {
-            int count = input.read(target, offset, target.length - offset);
-            if (count < 0) throw new IOException("Truncated encrypted backup");
-            if (count == 0) continue;
-            offset += count;
-        }
-    }
-
-    private static final class EncryptingStream extends OutputStream {
-        private final OutputStream output;
-        private final SecretKeySpec key;
-        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream(CHUNK_BYTES);
-        private long index;
-        private long total;
-        private boolean closed;
-
-        EncryptingStream(OutputStream output, SecretKeySpec key) {
-            this.output = output;
+        private Writer(DataOutputStream out, byte[] key) {
+            this.out = out;
             this.key = key;
         }
 
-        @Override public void write(int value) throws IOException {
-            write(new byte[]{(byte) value}, 0, 1);
-        }
+        @Override public void write(int value) throws IOException { write(new byte[]{(byte) value}, 0, 1); }
 
         @Override public void write(byte[] bytes, int offset, int length) throws IOException {
-            if (closed) throw new IOException("Backup stream closed");
-            if (bytes == null || offset < 0 || length < 0 || offset > bytes.length - length) throw new IndexOutOfBoundsException();
-            while (length > 0) {
-                int room = CHUNK_BYTES - buffer.size();
-                int count = Math.min(room, length);
-                buffer.write(bytes, offset, count);
-                offset += count;
-                length -= count;
-                if (buffer.size() == CHUNK_BYTES) flushChunk();
+            if (offset < 0 || length < 0 || offset > bytes.length - length) throw new IndexOutOfBoundsException();
+            requireOpen();
+            try {
+                if (length > LIMIT - accepted) throw new IOException("Backup size limit");
+                accepted += length;
+                while (length > 0) {
+                    int n = Math.min(length, CHUNK - used);
+                    System.arraycopy(bytes, offset, buffer, used, n);
+                    used += n;
+                    offset += n;
+                    length -= n;
+                    if (used == CHUNK) emit(false);
+                }
+            } catch (IOException | RuntimeException error) {
+                stopped = true;
+                throw error;
             }
         }
 
-        private void flushChunk() throws IOException {
-            byte[] plain = buffer.toByteArray();
-            if (plain.length == 0) return;
-            writeChunk(plain, false);
-            buffer.reset();
-            Arrays.fill(plain, (byte) 0);
+        private void requireOpen() throws IOException {
+            if (stopped || closed) throw new IOException("Backup writer is not open");
         }
 
-        private void writeChunk(byte[] plain, boolean last) throws IOException {
-            if (plain.length > CHUNK_BYTES || total > MAX_ARCHIVE_BYTES - plain.length) throw new IOException("Backup too large");
-            byte[] nonce = new byte[NONCE_BYTES];
+        private void emit(boolean end) throws IOException {
+            byte[] nonce = new byte[12];
             RANDOM.nextBytes(nonce);
-            try {
-                byte[] cipherText = seal(key, nonce, plain, index, plain.length, last);
-                DataOutputStream data = new DataOutputStream(output);
-                data.writeInt(last ? -1 : plain.length);
-                data.write(nonce);
-                data.write(cipherText);
-                index++;
-                total += plain.length;
-            } catch (GeneralSecurityException error) {
-                throw new IOException("Cannot encrypt backup record", error);
-            } finally {
-                Arrays.fill(nonce, (byte) 0);
-            }
+            byte[] sealed = crypt(Cipher.ENCRYPT_MODE, key, nonce, seq, used, end, buffer, used);
+            out.writeInt(end ? END : used);
+            out.write(nonce);
+            out.write(sealed);
+            seq++;
+            Arrays.fill(buffer, 0, used, (byte) 0);
+            used = 0;
         }
 
-        @Override public void flush() throws IOException { if (!closed) output.flush(); }
+        @Override public void flush() throws IOException {
+            requireOpen();
+            try { out.flush(); }
+            catch (IOException | RuntimeException error) { stopped = true; throw error; }
+        }
 
-        @Override public void close() throws IOException {
-            if (closed) return;
+        /** Called exactly once, only after the JSONL writer completed successfully. */
+        void finish() throws IOException {
+            requireOpen();
+            stopped = true;
+            if (used > 0) emit(false);
+            emit(true);
+            out.flush();
+        }
+
+        @Override public void close() {
             closed = true;
-            try {
-                flushChunk();
-                writeChunk(new byte[0], true);
-                output.flush();
-            } finally {
-                Arrays.fill(key.getEncoded(), (byte) 0);
-                output.close();
-            }
+            Arrays.fill(buffer, (byte) 0);
+            Arrays.fill(key, (byte) 0);
         }
     }
 
-    private static final class DecryptingStream extends InputStream {
-        private final InputStream input;
-        private final SecretKeySpec key;
-        private ByteArrayInputStream current = new ByteArrayInputStream(new byte[0]);
-        private long index;
-        private long total;
-        private boolean finished;
-        private boolean closed;
+    private static final class Reader extends InputStream {
+        private final DataInputStream in;
+        private final byte[] key;
+        private byte[] block = new byte[0];
+        private int position;
+        private long seq, decoded;
+        private boolean shortBlock, done, failed, closed;
 
-        DecryptingStream(InputStream input, SecretKeySpec key) {
-            this.input = input;
+        private Reader(DataInputStream in, byte[] key) {
+            this.in = in;
             this.key = key;
         }
 
-        private boolean nextChunk() throws IOException {
-            if (finished) return false;
-            DataInputStream data = new DataInputStream(input);
-            int length;
-            try { length = data.readInt(); }
-            catch (IOException error) { throw new IOException("Truncated encrypted backup", error); }
-            if (length == 0 || length < -1 || length > CHUNK_BYTES || total > MAX_ARCHIVE_BYTES - Math.max(length, 0)) {
-                throw new IOException("Invalid encrypted backup chunk");
+        private void refill() throws IOException {
+            Arrays.fill(block, (byte) 0);
+            int length = in.readInt();
+            boolean end = length == END;
+            if (!end && (length < 1 || length > CHUNK || length > LIMIT - decoded || shortBlock)) {
+                throw new IOException("Invalid backup segment length");
             }
-            boolean last = length == -1;
-            int plainLength = last ? 0 : length;
-            byte[] nonce = new byte[NONCE_BYTES];
-            byte[] cipherText = new byte[plainLength + 16];
-            try {
-                readFully(data, nonce);
-                readFully(data, cipherText);
-                byte[] plain = open(key, nonce, cipherText, index, plainLength, last);
-                if (plain.length != plainLength) throw new IOException("Invalid encrypted backup length");
-                current = new ByteArrayInputStream(plain);
-                index++;
-                if (last) {
-                    if (input.read() != -1) throw new IOException("Trailing encrypted backup data");
-                    finished = true;
-                } else total += plain.length;
-                Arrays.fill(cipherText, (byte) 0);
-                Arrays.fill(nonce, (byte) 0);
-                return !last;
-            } catch (GeneralSecurityException error) {
-                throw new IOException("Wrong password or tampered encrypted backup", error);
-            } finally {
-                Arrays.fill(nonce, (byte) 0);
-                Arrays.fill(cipherText, (byte) 0);
-            }
-        }
-
-        @Override public int read() throws IOException {
-            byte[] one = new byte[1];
-            int count = read(one, 0, 1);
-            return count < 0 ? -1 : one[0] & 0xff;
+            int size = end ? 0 : length;
+            byte[] nonce = new byte[12], sealed = new byte[size + TAG];
+            in.readFully(nonce);
+            in.readFully(sealed);
+            block = crypt(Cipher.DECRYPT_MODE, key, nonce, seq++, size, end, sealed, sealed.length);
+            if (block.length != size) throw new IOException("Invalid decrypted segment length");
+            if (end && in.read() != -1) throw new IOException("Trailing backup data");
+            decoded += size;
+            shortBlock = size < CHUNK;
+            position = 0;
+            done = end;
         }
 
         @Override public int read(byte[] bytes, int offset, int length) throws IOException {
-            if (closed) throw new IOException("Backup stream closed");
-            if (bytes == null || offset < 0 || length < 0 || offset > bytes.length - length) throw new IndexOutOfBoundsException();
+            if (offset < 0 || length < 0 || offset > bytes.length - length) throw new IndexOutOfBoundsException();
+            if (closed || failed) throw new IOException("Backup reader is not open");
             if (length == 0) return 0;
-            while (current.available() == 0) {
-                if (finished) return -1;
-                if (!nextChunk()) {
-                    if (finished) return -1;
-                }
-            }
-            return current.read(bytes, offset, length);
+            if (done) return -1;
+            try { if (position == block.length) refill(); }
+            catch (IOException | RuntimeException error) { failed = true; throw error; }
+            if (done) return -1;
+            int n = Math.min(length, block.length - position);
+            System.arraycopy(block, position, bytes, offset, n);
+            position += n;
+            return n;
         }
 
-        @Override public void close() throws IOException {
-            if (closed) return;
+        @Override public int read() throws IOException {
+            byte[] single = new byte[1];
+            return read(single, 0, 1) == -1 ? -1 : single[0] & 255;
+        }
+
+        @Override public void close() {
             closed = true;
-            Arrays.fill(key.getEncoded(), (byte) 0);
-            input.close();
+            Arrays.fill(block, (byte) 0);
+            Arrays.fill(key, (byte) 0);
         }
     }
 }

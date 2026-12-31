@@ -31,13 +31,20 @@ jobs:
           mkdir -p stage
           tar -xzf content.tar.gz -C stage
           echo "files: $(find stage -type f | wc -l)"
-      - name: Verify every staged file is plain text
+      - name: Verify every staged file is UTF-8 text
         run: |
           set -euo pipefail
+          count=0
           while IFS= read -r -d '' f; do
-            if grep -qU $'\0' "$f"; then echo "binary file: $f" >&2; exit 1; fi
+            count=$((count+1))
+            python3 - "$f" <<'PY'
+          import sys
+          p=sys.argv[1]
+          data=open(p,'rb').read()
+          data.decode('utf-8')
+          PY
           done < <(find stage -type f -print0)
-          echo "all staged files are text"
+          echo "verified $count UTF-8 text files"
       - name: Apply staged content to the branch
         run: |
           set -euo pipefail

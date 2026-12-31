@@ -5,7 +5,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import android.os.Bundle;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -22,7 +22,7 @@ public final class BackupInstrumentation extends Instrumentation {
     @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
 
     private static long count(SQLiteDatabase db, String table) {
-        try (Cursor cursor = db.rawQuery("SELECT COUNT(*) FROM " + table, null)) {
+        try (Cursor cursor = db.rawQuery("SELECT COUNT(*) FROM " + table, (String[]) null)) {
             check(cursor.moveToFirst(), "Count unavailable");
             return cursor.getLong(0);
         }
@@ -39,7 +39,7 @@ public final class BackupInstrumentation extends Instrumentation {
         check(count(db, "sessions") == sessions, "Invalid import left sessions");
         check(count(db, "messages") == messages, "Invalid import left messages");
         check(archive.current().id.equals(selected), "Invalid import changed selection");
-        try (Cursor rows = db.rawQuery("SELECT name FROM sqlite_master WHERE name='backup_import_seen'", null)) {
+        try (Cursor rows = db.rawQuery("SELECT name FROM sqlite_master WHERE name='backup_import_seen'", (String[]) null)) {
             check(!rows.moveToFirst(), "Invalid import left staging schema");
         }
     }
@@ -82,7 +82,7 @@ public final class BackupInstrumentation extends Instrumentation {
                 for (int i = 0; i < 210; i++) check(rows.moveToNext() && rows.getString(0).equals("fixture " + i), "Message order mismatch");
                 check(!rows.moveToNext(), "Unexpected extra messages");
             }
-            try (Cursor rows = db.rawQuery("SELECT status,job_id FROM messages WHERE id>212 AND role='assistant' ORDER BY id", null)) {
+            try (Cursor rows = db.rawQuery("SELECT status,job_id FROM messages WHERE id>212 AND role='assistant' ORDER BY id", (String[]) null)) {
                 check(rows.moveToNext() && rows.getString(0).equals("interrupted") && rows.isNull(1), "SSE must not resume");
                 check(rows.moveToNext() && rows.getString(0).equals("pending") && rows.getString(1).equals(durable), "Durable UUID lost");
             }
@@ -116,6 +116,7 @@ public final class BackupInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         try {
             exercise();
+            VaultInstrumentationCheck.run(getTargetContext());
             result.putString("backup_fixture", "PASS roundtrip rollback utf8 size pending additive cold-reopen");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
@@ -124,3 +125,4 @@ public final class BackupInstrumentation extends Instrumentation {
         }
     }
 }
+

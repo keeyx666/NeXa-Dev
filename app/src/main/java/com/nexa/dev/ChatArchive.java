@@ -2,9 +2,9 @@ package com.nexa.dev;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -14,7 +14,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Disk-only repository. Call from a serial I/O executor, never the UI thread. */
-final class ChatArchive extends SQLiteOpenHelper {
+final class ChatArchive extends VaultDatabase {
     static final int MAX_TEXT = 64_000, PAGE = 40, SESSION_PAGE = 30;
     private static final String MESSAGE_COLUMNS = "id,role,text,status,COALESCE(job_id,'')";
 
@@ -37,8 +37,7 @@ final class ChatArchive extends SQLiteOpenHelper {
 
     ChatArchive(Context context) {
         // Do not use the default corruption handler, which may delete the only archive.
-        super(context.getApplicationContext(), "nexa_chat.db", null, 1, db -> { });
-        setWriteAheadLoggingEnabled(true);
+        super(context, "nexa_chat.db", "sessions", "messages", "selection");
     }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.setForeignKeyConstraintsEnabled(true); }
@@ -54,6 +53,17 @@ final class ChatArchive extends SQLiteOpenHelper {
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         throw new android.database.sqlite.SQLiteException("Unsupported chat database upgrade");
+    }
+
+    boolean initializeFromPreferences(SharedPreferences preferences) throws JSONException {
+        String legacy = preferences.getString("snapshot", null);
+        boolean interrupted = initialize(legacy);
+        // A committed vault is the authoritative archive. Do not leave a plaintext legacy snapshot.
+        if (legacy != null && !BuildConfig.APPLICATION_ID.endsWith(".fixture")
+                && !preferences.edit().remove("snapshot").commit()) {
+            throw new SecurityException("Legacy snapshot cleanup failed");
+        }
+        return interrupted;
     }
 
     boolean initialize(String legacy) throws JSONException {
@@ -113,7 +123,7 @@ final class ChatArchive extends SQLiteOpenHelper {
     }
 
     Session current() throws JSONException {
-        try (Cursor rows = getReadableDatabase().rawQuery("SELECT s.seq,s.id,s.title,s.draft FROM selection a JOIN sessions s ON a.sid=s.id WHERE a.slot=1", null)) {
+        try (Cursor rows = getReadableDatabase().rawQuery("SELECT s.seq,s.id,s.title,s.draft FROM selection a JOIN sessions s ON a.sid=s.id WHERE a.slot=1", (String[]) null)) {
             if (!rows.moveToFirst()) throw new JSONException("No selected session");
             return new Session(rows);
         }
@@ -212,3 +222,4 @@ final class ChatArchive extends SQLiteOpenHelper {
                 new String[]{id});
     }
 }
+

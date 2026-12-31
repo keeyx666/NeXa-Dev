@@ -50,7 +50,7 @@ public final class ChatActivity extends Activity {
         if (gateway == null) try { gateway = new ChatGateway(prefs); }
         catch (ClassCastException badSettings) { /* Offline mode remains usable. */ }
         access("Membuka riwayat…", () -> {
-            boolean interrupted = archive.initialize(prefs.getString("snapshot", null));
+            boolean interrupted = archive.initializeFromPreferences(prefs);
             return new Loaded(new ChatHistory.View(archive, 0, false), interrupted);
         }, loaded -> show(loaded.view, loaded.interrupted ? "Streaming sebelumnya terputus. Pesan tidak dikirim ulang." : ""));
     }
@@ -384,3 +384,4 @@ public final class ChatActivity extends Activity {
         super.onDestroy();
     }
 }
+

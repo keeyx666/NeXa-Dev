@@ -2,8 +2,7 @@ package com.nexa.dev;
 
 import android.content.Context;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,7 +14,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** Local-only user-authored context. All access uses ChatActivity.DISK. No networking. */
-final class StudioStore extends SQLiteOpenHelper {
+final class StudioStore extends VaultDatabase {
     static final int PAGE = 20, NOTE_LIMIT = 16_000, DOCUMENT_LIMIT = 24_000, BYTE_LIMIT = 96_000;
 
     static final class Workspace {
@@ -34,8 +33,7 @@ final class StudioStore extends SQLiteOpenHelper {
     }
 
     StudioStore(Context context) {
-        super(context.getApplicationContext(), "nexa_studio.db", null, 1, db -> { });
-        setWriteAheadLoggingEnabled(true);
+        super(context, "nexa_studio.db", "workspaces", "documents", "studio_selection");
     }
     @Override public void onConfigure(SQLiteDatabase db) { db.setForeignKeyConstraintsEnabled(true); }
     @Override public void onCreate(SQLiteDatabase db) {
@@ -52,7 +50,7 @@ final class StudioStore extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            try (Cursor rows = db.rawQuery("SELECT 1 FROM studio_selection WHERE slot=1", null)) {
+            try (Cursor rows = db.rawQuery("SELECT 1 FROM studio_selection WHERE slot=1", (String[]) null)) {
                 if (!rows.moveToFirst()) {
                     String id = UUID.randomUUID().toString();
                     db.execSQL("INSERT INTO workspaces(id,title,prompt,memory) VALUES(?,'Pribadi','','')", new Object[]{id});
@@ -63,7 +61,7 @@ final class StudioStore extends SQLiteOpenHelper {
         } finally { db.endTransaction(); }
     }
     Workspace current() {
-        try (Cursor rows = getReadableDatabase().rawQuery("SELECT w.seq,w.id,w.title,w.prompt,w.memory FROM workspaces w JOIN studio_selection s ON w.id=s.wid WHERE s.slot=1", null)) {
+        try (Cursor rows = getReadableDatabase().rawQuery("SELECT w.seq,w.id,w.title,w.prompt,w.memory FROM workspaces w JOIN studio_selection s ON w.id=s.wid WHERE s.slot=1", (String[]) null)) {
             if (!rows.moveToFirst()) throw new IllegalStateException("Studio selection missing");
             return new Workspace(rows);
         }
@@ -173,3 +171,4 @@ final class StudioStore extends SQLiteOpenHelper {
         archive.draft(selected.id, selected.draft + context);
     }
 }
+

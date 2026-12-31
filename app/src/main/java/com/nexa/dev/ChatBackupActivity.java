@@ -134,7 +134,7 @@ public final class ChatBackupActivity extends Activity {
                         }
                     }
                 } else try (ChatArchive archive = new ChatArchive(context)) {
-                    archive.initialize(context.getSharedPreferences("nexa_chat", MODE_PRIVATE).getString("snapshot", null));
+                    archive.initializeFromPreferences(context.getSharedPreferences("nexa_chat", MODE_PRIVATE));
                     if (exporting(request)) {
                         try (OutputStream output = context.getContentResolver().openOutputStream(uri, "w")) {
                             if (output == null) throw new java.io.IOException("No document stream");
@@ -165,3 +165,4 @@ public final class ChatBackupActivity extends Activity {
         super.onDestroy();
     }
 }
+

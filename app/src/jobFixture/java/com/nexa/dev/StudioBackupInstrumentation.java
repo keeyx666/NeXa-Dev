@@ -5,7 +5,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import android.os.Bundle;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -29,7 +29,7 @@ public final class StudioBackupInstrumentation extends Instrumentation {
     }
     private static byte[] utf8(String value) { return value.getBytes(StandardCharsets.UTF_8); }
     private static long count(SQLiteDatabase db, String table) {
-        try (Cursor rows = db.rawQuery("SELECT COUNT(*) FROM " + table, null)) {
+        try (Cursor rows = db.rawQuery("SELECT COUNT(*) FROM " + table, (String[]) null)) {
             check(rows.moveToFirst(), "Missing count"); return rows.getLong(0);
         }
     }
@@ -38,7 +38,7 @@ public final class StudioBackupInstrumentation extends Instrumentation {
         check(count(db, "workspaces") == workspaces, "Restore changed workspace count unexpectedly");
         check(count(db, "documents") == documents, "Restore changed document count unexpectedly");
         check(store.current().id.equals(selected), "Invalid restore changed selection");
-        try (Cursor rows = db.rawQuery("SELECT name FROM sqlite_master WHERE name IN ('studio_import_workspaces','studio_import_documents')", null)) {
+        try (Cursor rows = db.rawQuery("SELECT name FROM sqlite_master WHERE name IN ('studio_import_workspaces','studio_import_documents')", (String[]) null)) {
             check(!rows.moveToFirst(), "Restore left staging schema");
         }
     }
@@ -88,8 +88,8 @@ public final class StudioBackupInstrumentation extends Instrumentation {
             List<StudioStore.Document> docs = store.documents(selected, 0);
             check(docs.size() == 1 && docs.get(0).id > oldDoc, "Document ID not remapped");
             check(store.context(selected, docs.get(0).id).contains(reference), "Document Unicode changed");
-            try (Cursor originals = store.getReadableDatabase().rawQuery("SELECT title,prompt,memory FROM workspaces WHERE seq<=25 ORDER BY seq", null);
-                 Cursor copies = store.getReadableDatabase().rawQuery("SELECT title,prompt,memory FROM workspaces WHERE seq>25 ORDER BY seq", null)) {
+            try (Cursor originals = store.getReadableDatabase().rawQuery("SELECT title,prompt,memory FROM workspaces WHERE seq<=25 ORDER BY seq", (String[]) null);
+                 Cursor copies = store.getReadableDatabase().rawQuery("SELECT title,prompt,memory FROM workspaces WHERE seq>25 ORDER BY seq", (String[]) null)) {
                 for (int i = 0; i < 25; i++) {
                     check(originals.moveToNext() && copies.moveToNext(), "Workspace order lost");
                     for (int col = 0; col < 3; col++) check(originals.getString(col).equals(copies.getString(col)), "Copied workspace mismatch");
@@ -162,3 +162,4 @@ public final class StudioBackupInstrumentation extends Instrumentation {
         }
     }
 }
+

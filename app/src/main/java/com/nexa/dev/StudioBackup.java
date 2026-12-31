@@ -1,7 +1,7 @@
 package com.nexa.dev;
 
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -26,7 +26,7 @@ final class StudioBackup {
             BackupRecords.write(writer, new JSONObject().put("type", "header").put("format", FORMAT)
                     .put("version", 1).put("selected", store.current().id));
             long workspaceCount = 0, documentCount = 0;
-            try (Cursor workspaces = db.rawQuery("SELECT id,title,prompt,memory FROM workspaces ORDER BY seq", null)) {
+            try (Cursor workspaces = db.rawQuery("SELECT id,title,prompt,memory FROM workspaces ORDER BY seq", (String[]) null)) {
                 while (workspaces.moveToNext()) {
                     String id = workspaces.getString(0);
                     BackupRecords.write(writer, new JSONObject().put("type", "workspace").put("id", id)
@@ -111,3 +111,4 @@ final class StudioBackup {
         } finally { db.endTransaction(); }
     }
 }
+

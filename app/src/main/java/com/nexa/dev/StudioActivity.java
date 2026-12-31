@@ -201,7 +201,7 @@ public final class StudioActivity extends Activity {
                         " akan disalin ke draf sesi aktif. Tidak dikirim sekarang. Tinjau draf; bila nanti Kirim ke gateway ditekan, teks ini ikut terkirim sebagai pesan pengguna, bukan instruksi sistem.")
                 .setNegativeButton("Batal", null).setPositiveButton("Tambahkan ke draf", (d, n) -> work("Menambahkan konteks…", store -> {
                     try (ChatArchive archive = new ChatArchive(getApplicationContext())) {
-                        archive.initialize(getSharedPreferences("nexa_chat", MODE_PRIVATE).getString("snapshot", null));
+                        archive.initializeFromPreferences(getSharedPreferences("nexa_chat", MODE_PRIVATE));
                         store.appendToDraft(archive, id, document);
                     }
                     return true;
@@ -215,3 +215,4 @@ public final class StudioActivity extends Activity {
     }
     @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); super.onDestroy(); }
 }
+

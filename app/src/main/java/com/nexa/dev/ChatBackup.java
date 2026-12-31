@@ -2,7 +2,7 @@ package com.nexa.dev;
 
 import android.content.ContentValues;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import android.util.JsonReader;
 import android.util.JsonToken;
 import java.io.BufferedReader;
@@ -40,7 +40,7 @@ final class ChatBackup {
             record(writer, new JSONObject().put("type", "header").put("format", FORMAT)
                     .put("version", 1).put("selected", archive.current().id));
             long sessionCount = 0, messageCount = 0;
-            try (Cursor sessions = db.rawQuery("SELECT id,title,draft FROM sessions ORDER BY seq", null)) {
+            try (Cursor sessions = db.rawQuery("SELECT id,title,draft FROM sessions ORDER BY seq", (String[]) null)) {
                 while (sessions.moveToNext()) {
                     String id = sessions.getString(0);
                     record(writer, new JSONObject().put("type", "session").put("id", id)
@@ -197,3 +197,4 @@ final class ChatBackup {
         } finally { db.endTransaction(); }
     }
 }
+

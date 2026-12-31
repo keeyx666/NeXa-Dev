@@ -5,7 +5,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
 import android.os.Bundle;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -29,7 +29,7 @@ public final class StudioInstrumentation extends Instrumentation {
         char[] data = new char[length]; Arrays.fill(data, value); return new String(data);
     }
     private static long count(SQLiteDatabase db, String table) {
-        try (Cursor rows = db.rawQuery("SELECT COUNT(*) FROM " + table, null)) {
+        try (Cursor rows = db.rawQuery("SELECT COUNT(*) FROM " + table, (String[]) null)) {
             check(rows.moveToFirst(), "Count missing"); return rows.getLong(0);
         }
     }
@@ -128,3 +128,4 @@ public final class StudioInstrumentation extends Instrumentation {
         }
     }
 }
+

@@ -163,3 +163,30 @@ Batch 10–15 adalah target tambahan, bukan klaim implementasi. Pertahankan Batc
 - [ ] Saat saldo habis, entitlement kembali Free tanpa menghapus data; cegah saldo negatif dan tagihan ganda termasuk request paralel Model Battle. Free quota dan provider limits tetap berlaku. Owner Dev tidak dikenai kuota internal tambahan tetapi tetap tunduk pada biaya/limit provider.
 - [ ] Server-side enforcement independen dari client/AI; uji isolasi akun, bypass entitlement, concurrency, perubahan kebijakan, fallback, audit dan recovery. AI boleh menyiapkan rekomendasi; perubahan harga, kuota penting, promo, refund sensitif dan produksi mengikuti persetujuan owner.
 - [ ] Koordinasikan kontrak API versioned dengan NeXa Public; jangan gabungkan UI/admin, package, signing atau secret. Fitur publik baru (personalization, productivity, Android integrations, temporary chat) dikelola melalui capability/feature flags sesuai kebutuhan; tidak perlu menyalin UI publik ke Dev.
+
+## UI/UX Separation Contract — NeXa Dev vs NeXa Public
+
+NeXa Dev dan NeXa Public adalah dua produk dengan tujuan, pengguna, dan pengalaman antarmuka yang berbeda. Keduanya **tidak boleh memakai UI/UX yang sama dengan sekadar mengganti logo atau warna**.
+
+### NeXa Dev — Owner & Developer Control Center
+- [ ] Arah desain: profesional, teknis, padat informasi namun tetap jelas; dioptimalkan untuk owner/developer dan operasi ekosistem.
+- [ ] Prioritaskan dashboard, provider/model registry, agent & tool permissions, API/backend health, observability, security, policy governance, user/entitlement administration, billing controls, audit logs, release dan recovery.
+- [ ] Navigasi berorientasi modul kontrol, status sistem, tabel/inspector, filter, detail konfigurasi, riwayat perubahan, approval dan tindakan operasional.
+- [ ] Tindakan berisiko tinggi harus memiliki konfirmasi, preview/diff, scope yang jelas, audit trail dan rollback bila memungkinkan.
+- [ ] Jangan mengubah Dev menjadi UI chat konsumen; chat AI dapat tersedia sebagai alat kerja, bukan pusat seluruh navigasi.
+
+### NeXa Public — Consumer AI Experience
+- [ ] Arah desain: premium, ramah, sederhana, intuitif dan berfokus pada penggunaan AI sehari-hari.
+- [ ] Prioritaskan chat, composer, model picker, conversation history, memory, projects, files, multimodal, voice, research, artifacts dan personalisasi.
+- [ ] Navigasi berorientasi percakapan dan produktivitas; onboarding serta pengaturan harus mudah dipahami pengguna umum.
+- [ ] Jangan tampilkan menu owner/admin, konfigurasi rahasia provider, kontrol backend, audit internal atau operasi Dev.
+- [ ] Fitur dan status entitlement berasal dari backend; UI tidak boleh memberi kesan fitur aktif bila capability atau akses belum terverifikasi.
+
+### Batas pemisahan dan integrasi
+- [ ] Design language, information architecture, layout, navigation, component library, interaction pattern dan UX flow dikembangkan terpisah untuk masing-masing produk.
+- [ ] Masing-masing memiliki brand expression, typography, iconography, visual hierarchy dan design tokens sendiri; jangan menyalin tampilan produk lain.
+- [ ] Boleh berbagi prinsip kualitas (aksesibilitas, performa, konsistensi, keamanan), komponen infrastruktur non-visual dan backend/API contract yang terversi; bukan menyamakan UI.
+- [ ] Integrasi Dev → Public dilakukan melalui API dan policy server-side yang aman. Package ID, signing identity, permission, session boundary dan role owner/public tetap terpisah.
+- [ ] Uji usability dan regresi secara terpisah pada perangkat/surface yang didukung; perubahan desain salah satu produk tidak boleh merusak pengalaman produk lainnya.
+
+**Acceptance:** reviewer dapat membedakan NeXa Dev sebagai pusat kendali owner/developer dan NeXa Public sebagai produk AI konsumen dari struktur navigasi, layout, komponen, serta alur interaksinya—bukan hanya dari logo/warna. Ini adalah aturan desain untuk pekerjaan mendatang, bukan klaim implementasi UI sudah selesai.

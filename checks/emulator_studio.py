@@ -4,6 +4,7 @@ import emulator_smoke as ui
 
 APP = 'com.nexa.dev.fixture'
 EDIT = 'android.widget.EditText'
+DRAFT = 'studio draft original'
 
 
 def run(api):
@@ -17,7 +18,12 @@ def run(api):
         assert 'INSTRUMENTATION_CODE: -1' in result, result
         ui.APP, ui.ACTIVITY = APP, APP + '/com.nexa.dev.ChatActivity'
         ui.launch()
-        previous = ui.expect(clazz=EDIT).get('text', '')
+        # API 26 exposes an empty EditText's hint as accessibility `text`.
+        # Seed actual content in a fresh fixture session; never use the hint as data.
+        ui.tap('Sesi chat')
+        ui.tap('Chat baru', clazz='android.widget.Button')
+        ui.type_message(DRAFT)
+        ui.expect(DRAFT, clazz=EDIT)
         ui.tap('Arsip')
         ui.tap('Studio lokal', scroll=True)
         ui.expect('Workspace · Pribadi', scroll=True)
@@ -29,7 +35,7 @@ def run(api):
         ui.tap('Batal', clazz='android.widget.Button')
         ui.tap('Kembali ke Arsip')
         ui.tap('Kembali ke chat', scroll=True)
-        assert ui.expect(clazz=EDIT).get('text', '') == previous, 'Canceled consent changed the chat draft'
+        ui.expect(DRAFT, clazz=EDIT)
         ui.tap('Arsip')
         ui.tap('Studio lokal', scroll=True)
         ui.expect('studio prompt', clazz=EDIT, scroll=True)
@@ -38,12 +44,12 @@ def run(api):
         ui.expect('Konteks ditambahkan ke draf.', prefix=True)
         ui.tap('Kembali ke Arsip')
         ui.tap('Kembali ke chat', scroll=True)
-        expected = previous + '\n\n[Instruksi pilihan pengguna]\nstudio prompt'
+        expected = DRAFT + '\n\n[Instruksi pilihan pengguna]\nstudio prompt'
         ui.expect(expected, clazz=EDIT)
         ui.adb('shell', 'am', 'force-stop', APP)
         ui.launch()
         ui.expect(expected, clazz=EDIT)
-        print('PASS: Studio reachable, saved local prompt, cancel preserves draft, confirm appends without send, cold reopen', flush=True)
+        print('PASS: Studio reachable, explicit saved draft, cancel preserves draft, confirm appends without send, cold reopen', flush=True)
     except Exception:
         ui.capture_failure()
         raise

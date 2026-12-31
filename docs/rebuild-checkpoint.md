@@ -1,37 +1,28 @@
 # NeXa Dev — checkpoint branch rebuild
 
-Branch `mega-batch/nexa-dev-rebuild` adalah aplikasi owner `com.nexa.dev`, bukan Nexa publik. Tidak ada merge ke `main` atau deployment production dalam batch ini.
+Ruang kerja owner `com.nexa.dev` (minimum API 26, target 35, compile 36), terpisah dari NeXa publik. Catatan ini hanya berlaku untuk branch `mega-batch/nexa-dev-rebuild`. Tidak ada perubahan ke `main`, DNS, hosting, atau deployment production.
 
-## Kandidat terverifikasi — 31 Desember 2026
+## Batch 1 — baseline terverifikasi, 31 Desember 2026
 
-Commit kode dan APK: `9de118000e6f9f529714cad7eb0b0796d21e532d`. Bukti di bawah berlaku untuk commit tersebut, bukan otomatis untuk perubahan kode sesudahnya.
+Commit yang diuji: [`f20393b`](https://github.com/keeyx666/NeXa-Dev/commit/f20393b5fcf63835b0eaa63aef91928179198b43).
 
-| Pemeriksaan | Hasil | Bukti |
-| --- | --- | --- |
-| Backend durable jobs | 45 tes lulus | [Run 52894786861](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786861) |
-| Snapshot SQLite host | 5 tes lulus, termasuk WAL belum checkpoint dan kegagalan baca sidecar | [Run 52894786861](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786861) |
-| Model Lab, lint, assemble debug, metadata dan tanda tangan APK | Lulus | [Run 52894786870](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786870) |
-| Runtime Android API 26 | Lulus: composer/draf, durable jobs, migrasi arsip dan Owner Console | [Job 163755249004](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786815/job/163755249004) |
-| Runtime Android API 35 | Lulus: suite yang sama, termasuk navigasi sesi lama → terbaru → lama | [Job 163755248532](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786815/job/163755248532) |
+| Pemeriksaan | Bukti |
+| --- | --- |
+| Lint, debug build, metadata dan tanda tangan debug | [Rebuild verification](https://github.com/keeyx666/NeXa-Dev/actions/runs/52952361455) lulus |
+| Gateway dan snapshot SQLite host | [Durable job checks](https://github.com/keeyx666/NeXa-Dev/actions/runs/52952361453) lulus |
+| Runtime debug dan fixture Android API 26/35 | [Emulator smoke](https://github.com/keeyx666/NeXa-Dev/actions/runs/52952361377) lulus |
+| R8, lint release, runtime release API 26/35 | [Release audit](https://github.com/keeyx666/NeXa-Dev/actions/runs/52952361379) lulus; [artifact bertanda UNSIGNED](https://github.com/keeyx666/NeXa-Dev/actions/runs/52952361379/artifacts/18324897071), **bukan APK distribusi** |
 
-[Run emulator 52894786815](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786815) selesai sukses pada `2026-12-31T03:44:27Z`. Pengujian memakai emulator CI disposable dan APK fixture terpisah; tidak membaca atau menghapus data perangkat pengguna, dan tidak menguji inferensi production.
+- Backup Chat dan Studio terenkripsi tersedia terpisah via Android SAF. Fixture menguji ekspor/impor multi-segmen, password salah, tag rusak, truncation, trailing bytes, ekspor terputus, isolasi format, rollback, dan cold reopen. Impor JSONL lama tetap eksplisit, tanpa otomatis jatuh kembali ke plaintext. Lihat [panduan backup](android-backup.md).
+- Suite fixture juga mencakup vault SQLCipher/Keystore, data legacy, integritas dan kegagalan tanpa reset data. Bukti ini tidak menggantikan uji perangkat fisik, semua penyedia SAF, atau instalasi update di atas build owner lama.
+- Regresi release API 35 yang dicatat di roadmap lama tidak muncul pada run di atas. Cakupan runtime API 31/32/36, kunci layar aplikasi, MFA/revokasi sesi owner, dan audit keamanan tambahan tetap pekerjaan terbuka.
 
-Perbaikan batch ini:
+## Gerbang eksternal
 
-- Pembaca snapshot fixture menghentikan proses aplikasi, memeriksa sidecar dengan builtin shell di bawah UID fixture, lalu menyalin database beserta `-wal`/`-shm` yang ada. Kegagalan membaca file yang dinyatakan ada tidak diabaikan.
-- Tombol `Sesi lebih lama` dipindah ke atas ListView dengan tinggi terbatas agar tetap terlihat di layar kecil. Halaman lama menyediakan `Sesi terbaru`.
-- Uji runtime [arsip lokal](local-chat-archive.md) membuktikan rollback impor invalid, snapshot lama tetap utuh, navigasi pesan dan sesi dua arah, 41 sesi, 201 pesan pada sesi pilihan, pilihan sesi setelah force-stop, serta status SSE terputus dan UUID durable pending yang tetap tersimpan.
+- **Signing distribusi:** tetap belum terverifikasi. Provisioning [keystore asli dan pin](signing-permanent.md) dilakukan secara privat oleh owner. Jangan membuat kunci pengganti, menghapus data aplikasi, atau mengirim kredensial melalui chat.
+- **Production:** [probe terakhir yang tercatat](https://github.com/keeyx666/NeXa-Dev/actions/runs/52915659446) gagal pada resolusi DNS; tidak menyatakan kondisi live saat ini. TLS, otorisasi akun, inferensi live dan pemulihan hosting perlu bukti terpisah. Tidak ada deploy atau perubahan DNS.
+- **Batch 2–15:** lanjut dari fitur yang sudah ada. Provider/model tambahan perlu persetujuan untuk konfigurasi nyata dan bukti live. APK publik, aktivasi pembayaran, dan rollout tetap di luar izin perubahan branch ini.
 
-## APK debug kandidat
+## Historis
 
-- [Unduh artifact 18300203083](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786870/artifacts/18300203083), bernama `NeXa-Dev-rebuild-debug-9de118000e6f9f529714cad7eb0b0796d21e532d`.
-- ZIP berisi `NeXa-Dev-rebuild-debug.apk`, `badging.txt`, `commit.txt`, dan `SHA256SUMS`. Ekstrak ZIP untuk memperoleh APK; unduhan artifact GitHub dapat meminta login.
-- Package `com.nexa.dev`, label `NeXa Dev`, minimum Android API 26. Tanda tangan debug terverifikasi; ini bukan signing distribusi atau rilis production.
-- Artifact berakhir pada `2027-01-07T03:35:02Z`. Digest ZIP adalah `sha256:00569e6a4a92ed98c5e44bcd4dd34548378c9b1bd8f976720484d665c0f12135`, **bukan hash APK**; hash APK ada di `SHA256SUMS` dalam ZIP.
-- Kompatibilitas pembaruan di atas APK lama bergantung pada kesamaan sertifikat penandatangan. Jangan menghapus aplikasi/data untuk memaksa instalasi; backup/restore riwayat Android belum tersedia. Jangan downgrade ke build arsip JSON lama untuk mengakses pesan baru SQLite.
-
-## Batas kesiapan dan pekerjaan berikutnya
-
-- Gateway punya probe HTTP/baca SQLite, batas job aktif, backup privat, dan [retensi hasil](job-result-retention.md) yang tidak mengulang pekerjaan lama. Ini bukan bukti staging aktif. Heartbeat worker, uji pemulihan di host staging, penerbit sesi owner tepercaya, HTTPS dan inferensi Xemarux live masih perlu disiapkan/diverifikasi.
-- [Owner Console](owner-console.md) membaca katalog dan dapat mengelola revisi kebijakan, audit serta rollback jika API staging diaktifkan. Kebijakan tidak membuka inferensi publik; otorisasi pengguna Nexa publik belum diterapkan.
-- Lampiran, workspace, memory/prompt, MCP, backup/restore riwayat Android, signing distribusi dan Nexa publik belum selesai. Kelulusan CI tidak membuktikan gateway live dapat diakses dari perangkat pengguna.
+Baseline sebelum vault dan backup portable: [`9de1180`](https://github.com/keeyx666/NeXa-Dev/commit/9de118000e6f9f529714cad7eb0b0796d21e532d), [runtime](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786815), [debug build](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786870), [gateway](https://github.com/keeyx666/NeXa-Dev/actions/runs/52894786861). Jangan menggunakan APK historis untuk downgrade vault atau memaksa update berbeda penandatangan.

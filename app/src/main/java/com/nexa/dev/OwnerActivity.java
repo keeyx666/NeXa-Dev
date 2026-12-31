@@ -19,11 +19,12 @@ import org.json.JSONObject;
 import java.text.DateFormat;
 import java.util.Date;
 
-/** Local owner workspace. Production mutations require a server-authorized backend. */
+/** Draft workspace with explicitly read-only access to the owner gateway catalog. */
 public final class OwnerActivity extends Activity {
     private static final int BG = 0xff101317, SURFACE = 0xff191f26, LINE = 0xff34424a;
     private static final int TEXT = 0xfff3f6f7, MUTED = 0xffb1bcc6, MINT = 0xff79e5c2, WARN = 0xffffbc93;
     private SharedPreferences preferences;
+    private AlertDialog catalogDialog;
     private int page;
     private String notice = "";
 
@@ -37,6 +38,14 @@ public final class OwnerActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("page", page);
         super.onSaveInstanceState(state);
+    }
+
+    @Override protected void onStop() {
+        if (catalogDialog != null) {
+            catalogDialog.dismiss();
+            catalogDialog = null;
+        }
+        super.onStop();
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -60,7 +69,7 @@ public final class OwnerActivity extends Activity {
         LinearLayout root = layout(false); root.setBackgroundColor(BG);
         root.setOnApplyWindowInsetsListener((v, insets) -> { v.setPadding(insets.getSystemWindowInsetLeft() + dp(18), insets.getSystemWindowInsetTop() + dp(8), insets.getSystemWindowInsetRight() + dp(18), insets.getSystemWindowInsetBottom() + dp(8)); return insets; });
         heading(root, "NeXa Dev", 24);
-        text(root, "OWNER CONSOLE  ·  LOCAL DRAFT", 13, MINT);
+        text(root, "OWNER CONSOLE  ·  DRAFT LOKAL", 13, MINT);
         if (!notice.isEmpty()) { TextView n = text(root, notice, 14, WARN); n.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); }
         LinearLayout actions = layout(true); root.addView(actions, new LinearLayout.LayoutParams(-1, -2));
         Button chat = new Button(this); chat.setAllCaps(false); chat.setText("Chat"); chat.setTextColor(TEXT); chat.setBackground(shape(SURFACE, 12, LINE)); chat.setOnClickListener(v -> finish()); actions.addView(chat, new LinearLayout.LayoutParams(0, -2, 1));
@@ -80,19 +89,19 @@ public final class OwnerActivity extends Activity {
     }
 
     private void overview(LinearLayout body) {
-        card(body, "Control boundary", "Production changes are not executed from this local draft. The server must authenticate the owner, authorize each mutation, write an audit event, and support rollback.", WARN);
-        card(body, "Gateway", "Configured boundary: api.hainexa.com. Provider credentials stay outside the APK. Live staging has not been claimed.", MINT);
-        card(body, "Model Lab", "Offline fixture comparisons remain available for repeatable evaluation. Synthetic results are not production model quality claims.", MINT);
-        card(body, "Local state", "Catalog draft, feature flags, and audit entries are stored only on this device. Clearing app data removes them.", MUTED);
-        button(body, "Buka katalog model", false, () -> { page = 1; notice = "Katalog lokal dibuka."; record("open_catalog"); render(); });
+        card(body, "Batas kontrol", "Perubahan fitur dan izin hanya draft lokal. Tidak ada mutasi produksi dari layar ini.", WARN);
+        card(body, "Gateway", "Katalog dapat dibaca dengan sesi owner. Kredensial provider tidak dimasukkan ke APK.", MINT);
+        card(body, "Model Lab", "Perbandingan fixture offline dapat diulang. Hasil sintetis bukan penilaian model produksi.", MINT);
+        card(body, "State lokal", "Draft fitur dan audit tersimpan di perangkat. Menghapus data aplikasi menghapus keduanya.", MUTED);
+        button(body, "Buka katalog model", false, () -> { page = 1; notice = ""; record("open_catalog"); render(); });
         button(body, "Lihat audit trail", false, () -> { page = 3; notice = "Audit lokal dibuka."; render(); });
     }
 
     private void catalog(LinearLayout body) {
-        card(body, "Server-controlled catalog", "Belum ada katalog production tersinkron. NeXa Dev tidak menebak ID model dan tidak menganggap label tampilan sebagai izin.", WARN);
-        card(body, "Gateway source", "https://api.hainexa.com/v1\nStatus: belum disinkronkan", MINT);
-        button(body, "Catat permintaan sinkronisasi", true, () -> { record("catalog_sync_requested"); notice = "Permintaan hanya dicatat lokal. Sinkronisasi nyata membutuhkan backend dan autentikasi owner."; render(); });
-        button(body, "Hapus draft katalog", false, () -> new AlertDialog.Builder(this).setTitle("Hapus draft lokal?").setMessage("Ini hanya menghapus metadata katalog dan audit lokal. Tidak mengubah production.").setNegativeButton("Batal", null).setPositiveButton("Hapus", (d, w) -> { preferences.edit().remove("catalog").apply(); record("catalog_draft_cleared"); notice = "Draft katalog lokal dihapus."; render(); }).show());
+        card(body, "Katalog server", "Lihat ID model aktif yang diizinkan gateway. Tindakan ini tidak mengubah konfigurasi.", MINT);
+        card(body, "Sumber gateway", BuildConfig.JOB_ORIGIN + "/v1/models", MUTED);
+        button(body, "Ambil katalog gateway", true, () -> catalogDialog = OwnerCatalog.open(this));
+        button(body, "Hapus draft katalog", false, () -> new AlertDialog.Builder(this).setTitle("Hapus draft lokal?").setMessage("Ini hanya menghapus metadata katalog lokal. Tidak mengubah produksi.").setNegativeButton("Batal", null).setPositiveButton("Hapus", (d, w) -> { preferences.edit().remove("catalog").apply(); record("catalog_draft_cleared"); notice = "Draft katalog lokal dihapus."; render(); }).show());
     }
 
     private void flags(LinearLayout body) {

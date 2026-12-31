@@ -1,20 +1,10 @@
 # NeXa Dev Owner Console
 
-Owner Console pada branch `mega-batch/nexa-dev-rebuild` adalah UI native untuk menyiapkan operasi pemilik tanpa memberi klaim palsu bahwa client dapat mengubah production.
+NeXa Dev menyediakan ruang kerja lokal dan akses **baca saja** ke katalog gateway. Tetap terpisah dari Nexa publik.
 
-## Guardrail
+- **Overview**: batas antara kontrol server dan state lokal.
+- **Catalog** → **Ambil katalog gateway**: masukkan token sesi owner (bukan API key provider), lalu tekan **Ambil katalog**. Aplikasi membaca `GET /v1/models` dari origin yang ditetapkan saat build. Hanya ID model aktif yang diizinkan gateway ditampilkan. Token dan hasil katalog tidak disimpan, tidak ada redirect, dan tidak ada mutasi. Jika sesi ditolak, masukkan sesi owner aktif; tidak ada retry otomatis.
+- **Feature flags**: draft lokal untuk menyiapkan rollout, bukan konfigurasi gateway.
+- **Audit trail**: maksimal 100 tindakan lokal terbaru; bukan audit server.
 
-- APK tidak menyimpan API key provider, signing key, atau credential backend.
-- Katalog, feature flag, dan audit pada tahap ini adalah **draft lokal** di perangkat.
-- Toggle lokal tidak memberi akses dan tidak mengubah NeXa publik.
-- Mutasi production wajib dilakukan gateway/backend dengan autentikasi owner, policy check per tindakan, audit trail server, dan rollback.
-- Model ID tidak ditebak dari label; katalog production dianggap kosong sampai backend mengirim data yang terotorisasi.
-
-## Permukaan yang tersedia
-
-- **Overview**: batas kontrol, status gateway, Model Lab, dan state lokal.
-- **Catalog**: placeholder aman untuk katalog server; permintaan sinkronisasi hanya dicatat lokal.
-- **Feature flags**: draft rollout lokal yang eksplisit diberi label.
-- **Audit trail**: event lokal terbatas 100 item, dapat dihapus dari perangkat.
-
-Belum diklaim selesai: autentikasi owner server, sinkronisasi katalog live, mutasi feature flag production, multi-user access control, audit server, rollback production, dan koneksi live Xemarux.
+Build debug/release biasa hanya menggunakan HTTPS `api.hainexa.com`; varian fixture memakai loopback. Infrastruktur staging/live dan penerbit sesi yang tepercaya tetap harus disiapkan. Mutasi model, fitur, dan akses Nexa publik masih memerlukan otorisasi server, audit, dan rollback sebelum dapat digunakan.

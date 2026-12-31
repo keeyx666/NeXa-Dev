@@ -1,0 +1,25 @@
+name: NeXa Dev durable job checks
+on:
+  push:
+    branches: [mega-batch/nexa-dev-rebuild, NeXa-Dev-Final, NeXaF]
+permissions:
+  contents: read
+jobs:
+  jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test persistent jobs and authenticated HTTP on loopback
+        run: python -m unittest discover -s checks -p 'test_gateway_jobs*.py' -v
+      - name: Test provider selection and local text protocol
+        run: python -m unittest discover -s checks -p 'test_provider_router.py' -v
+      - name: Test stopped Android SQLite snapshot reader on the host
+        run: python -m unittest discover -s checks -p 'test_archive_*.py' -v
+      - name: Test public landing page accessibility and credential hygiene
+        run: python -m unittest discover -s checks -p 'test_site_accessibility.py' -v

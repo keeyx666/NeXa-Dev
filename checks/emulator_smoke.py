@@ -20,14 +20,36 @@ def adb(*args, timeout=45, binary=False):
     return result.stdout if binary else result.stdout.decode('utf-8', errors='replace').strip()
 
 
-def snapshot():
+def foreground_app():
+    """Return the focused package without trusting UI text as an authorization signal."""
+    try:
+        output = adb('shell', 'dumpsys', 'window', 'windows', timeout=12)
+    except subprocess.SubprocessError:
+        return ''
+    for line in output.splitlines():
+        if 'mCurrentFocus' not in line and 'mFocusedApp' not in line:
+            continue
+        match = re.search(r'\\bu0\\s+([A-Za-z0-9._]+)(?:/|\\s|})', line)
+        if match:
+            return match.group(1)
+    return ''
+
+
+def snapshot(binary=False):
     adb('shell', 'rm', '-f', REMOTE_XML)
     adb('shell', 'uiautomator', 'dump', REMOTE_XML, timeout=16)
-    return ET.fromstring(adb('exec-out', 'cat', REMOTE_XML, binary=True))
+    raw = adb('exec-out', 'cat', REMOTE_XML, binary=True)
+    if not raw.strip():
+        # Android 15 occasionally needs the compressed dumper after a first empty dump.
+        adb('shell', 'uiautomator', 'dump', '--compressed', REMOTE_XML, timeout=16)
+        raw = adb('exec-out', 'cat', REMOTE_XML, binary=True)
+    if binary:
+        return raw
+    return ET.fromstring(raw)
 
 
 def bounds(node):
-    return tuple(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+    return tuple(map(int, re.findall(r'\\d+', node.get('bounds', ''))))
 
 
 def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=False, list_item=False, focused=False):
@@ -38,12 +60,22 @@ def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=Fals
     while time.monotonic() < deadline:
         try:
             root = snapshot()
-            nodes = [n for n in root.iter('node') if n.get('package') == APP]
+            all_nodes = list(root.iter('node'))
+            app_nodes = [n for n in all_nodes if n.get('package') == APP]
+            # API 35 can emit a hierarchy whose nodes omit package attributes even
+            # while the owner activity is focused. Only use that fallback when the
+            # focused window is verified to be this app; never match arbitrary system UI.
+            if app_nodes:
+                nodes = app_nodes
+            elif foreground_app() == APP:
+                nodes = [n for n in all_nodes if not n.get('package')] or all_nodes
+            else:
+                nodes = []
             visible = [n.get('text', '') for n in nodes if n.get('text')]
             candidates = nodes
             if list_item:
                 candidates = [child for n in nodes if n.get('class') == 'android.widget.ListView'
-                              for child in n.iter('node') if child.get('package') == APP]
+                              for child in n.iter('node') if child.get('package') in (APP, None)]
             for node in candidates:
                 value = node.get('text', '').casefold()
                 if label is not None:
@@ -71,7 +103,8 @@ def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=Fals
         except (ET.ParseError, subprocess.SubprocessError) as error:
             last_error = error
         time.sleep(0.35)
-    raise AssertionError(f'UI element not found: {label!r}, {clazz!r}; visible: {visible!r}; dump error: {last_error!r}')
+    raise AssertionError(f'UI element not found: {label!r}, {clazz!r}; visible: {visible!r}; '
+                         f'focused: {foreground_app()!r}; dump error: {last_error!r}')
 
 
 def tap(label=None, *, clickable=True, **kwargs):
@@ -163,14 +196,24 @@ def run(api, apk):
 def capture_failure():
     directory = Path('smoke-diagnostics')
     directory.mkdir(exist_ok=True)
-    for filename, args in (
-        ('screen.png', ('exec-out', 'screencap', '-p')),
-        ('crash.log', ('logcat', '-d', '-b', 'crash', '-t', '200')),
-    ):
+    captures = (
+        ('screen.png', ('exec-out', 'screencap', '-p'), True),
+        ('crash.log', ('logcat', '-d', '-b', 'crash', '-t', '300'), False),
+        ('logcat-all.log', ('logcat', '-d', '-b', 'all', '-t', '600'), False),
+        ('window.txt', ('shell', 'dumpsys', 'window', 'windows'), False),
+        ('activity.txt', ('shell', 'dumpsys', 'activity', 'activities'), False),
+        ('process.txt', ('shell', 'pidof', APP), False),
+    )
+    for filename, args, binary in captures:
         try:
-            (directory / filename).write_bytes(adb(*args, timeout=12, binary=True))
+            data = adb(*args, timeout=20, binary=binary)
+            (directory / filename).write_bytes(data if isinstance(data, bytes) else data.encode())
         except (OSError, subprocess.SubprocessError) as error:
             print(f'Diagnostic {filename} unavailable: {error}', flush=True)
+    try:
+        (directory / 'ui.xml').write_bytes(snapshot(binary=True))
+    except (OSError, subprocess.SubprocessError, ET.ParseError) as error:
+        print(f'Diagnostic ui.xml unavailable: {error}', flush=True)
 
 
 if __name__ == '__main__':

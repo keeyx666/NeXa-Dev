@@ -5,10 +5,17 @@ on:
     paths:
       - 'app/**'
       - 'checks/**'
+      - 'gateway/**'
+      - 'scripts/**'
       - '*.gradle'
       - 'gradle.properties'
       - '.github/workflows/release-build.yml'
   workflow_dispatch:
+    inputs:
+      require_signed:
+        description: Require the permanent owner key and pinned certificate (installable distribution)
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -32,10 +39,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Validate tests and Model Lab
+      - name: Validate host regressions and Model Lab
         run: |
           python -m unittest discover -s checks -p 'test_release_*.py' -v
           python -m unittest discover -s checks -p 'test_archive_*.py' -v
@@ -43,50 +47,34 @@ jobs:
           mkdir -p "$RUNNER_TEMP/lab-check"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/lab-check" app/src/main/java/com/nexa/dev/Lab.java checks/LabCheck.java
           java -cp "$RUNNER_TEMP/lab-check" com.nexa.dev.LabCheck
-      - name: Prepare distribution signing without a debug fallback
+      - name: Prepare permanent signing or an explicitly unsigned audit
         id: signing
         env:
           KEYSTORE_B64: ${{ secrets.NEXA_RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.NEXA_RELEASE_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.NEXA_RELEASE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.NEXA_RELEASE_KEY_PASSWORD }}
-        shell: python
+          EXPECTED_CERT_SHA256: ${{ vars.NEXA_RELEASE_CERT_SHA256 }}
+          REQUIRE_SIGNED: ${{ github.event_name == 'workflow_dispatch' && inputs.require_signed }}
         run: |
-          import base64, os
-          from pathlib import Path
-          values = [os.environ.get(key, '') for key in ('KEYSTORE_B64', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD')]
-          count = sum(bool(value) for value in values)
-          if count not in (0, 4):
-              raise SystemExit('Incomplete release signing secrets; no fallback is permitted.')
-          signed = count == 4
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-              out.write('signed=' + str(signed).lower() + '\n')
-          if signed:
-              directory = Path(os.environ['RUNNER_TEMP']) / 'nexa-release-signing'
-              directory.mkdir(mode=0o700)
-              os.chmod(directory, 0o700)
-              path = directory / 'distribution.keystore'
-              data = base64.b64decode(values[0], validate=True)
-              if not data:
-                  raise SystemExit('Empty signing keystore')
-              fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-              with os.fdopen(fd, 'wb') as store:
-                  store.write(data)
-              with open(os.environ['GITHUB_ENV'], 'a') as out:
-                  out.write('NEXA_RELEASE_STORE_FILE=' + str(path) + '\n')
-              print('Distribution keystore available; values are not logged.')
-          else:
-              print('::warning::No distribution signing secrets. Building RELEASE UNSIGNED; not directly installable. No temporary or debug key will sign the artifact.')
+          set -euo pipefail
+          args=()
+          if [ "$REQUIRE_SIGNED" = true ]; then args+=(--require-signed); fi
+          python checks/release_signing.py "${args[@]}"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - name: Lint and assemble optimized release
         env:
           NEXA_RELEASE_STORE_PASSWORD: ${{ secrets.NEXA_RELEASE_STORE_PASSWORD }}
           NEXA_RELEASE_KEY_ALIAS: ${{ secrets.NEXA_RELEASE_KEY_ALIAS }}
           NEXA_RELEASE_KEY_PASSWORD: ${{ secrets.NEXA_RELEASE_KEY_PASSWORD }}
         run: gradle --no-daemon :app:lintRelease :app:assembleRelease
-      - name: Verify and package the real release APK
+      - name: Verify pinned signer and package the real release APK
         id: package
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
+          EXPECTED_CERT_SHA256: ${{ vars.NEXA_RELEASE_CERT_SHA256 }}
         run: |
           set -euo pipefail
           if [ "$SIGNED" = true ]; then
@@ -105,11 +93,12 @@ jobs:
           (cd release-out && sha256sum *.apk | tee SHA256SUMS)
           printf 'artifact=%s\n' "$artifact" >> "$GITHUB_OUTPUT"
           {
-            echo '## NeXa Dev release'
+            echo '## NeXa Dev release candidate'
             echo "Commit: $GITHUB_SHA"
             echo "Distribution signing: $SIGNED"
             echo 'Variant: release; debuggable=false; R8 and resource shrinking enabled.'
-            if [ "$SIGNED" != true ]; then echo '**UNSIGNED: not directly installable. Add the four NEXA_RELEASE_* repository secrets.**'; fi
+            echo 'Runtime gate is a separate required job. Artifact upload alone is not a passed release.'
+            if [ "$SIGNED" != true ]; then echo '**UNSIGNED: not installable. Provision the owner key with scripts/signing_setup.py.**'; fi
             echo 'Backend production connectivity is not established by this build.'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
@@ -164,7 +153,6 @@ jobs:
           if [ "$SIGNED" = true ]; then
             cp release-out/NeXa-Dev-release.apk "$RUNNER_TEMP/nexa-release-under-test.apk"
           else
-            # Sign only a QA copy; the downloadable artifact stays unsigned.
             umask 077
             qa="$RUNNER_TEMP/nexa-release-qa"
             mkdir "$qa"
@@ -201,3 +189,21 @@ jobs:
       - name: Remove QA material
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/nexa-release-qa" "$RUNNER_TEMP/nexa-release-under-test.apk" "$RUNNER_TEMP/nexa-release-under-test.apk.idsig"
+  gate:
+    name: Release readiness gate
+    if: always()
+    needs: [release, smoke]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require successful build and both runtime checks
+        env:
+          BUILD_RESULT: ${{ needs.release.result }}
+          RUNTIME_RESULT: ${{ needs.smoke.result }}
+          SIGNED: ${{ needs.release.outputs.signed }}
+        run: |
+          test "$BUILD_RESULT" = success && test "$RUNTIME_RESULT" = success
+          if [ "$SIGNED" = true ]; then
+            echo '## Signed, pinned release passed API 26/35 runtime checks' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '## Unsigned audit passed; NOT an installable distribution release' >> "$GITHUB_STEP_SUMMARY"
+          fi

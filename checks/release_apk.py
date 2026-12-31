@@ -2,11 +2,14 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import struct
 import subprocess
 import zipfile
+
+from release_signing import fingerprint
 
 
 def command(*args, allow_failure=False):
@@ -53,6 +56,18 @@ def verify_manifest(badging, xmltree):
     return flags
 
 
+def verify_signer(report, expected):
+    pin = fingerprint(expected)
+    if any(value in report.casefold() for value in ('android debug', 'ci qa only', 'qa-only')):
+        raise ValueError('Test/debug certificate must not sign a distribution release')
+    digests = re.findall(r'^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F:]+)\s*$', report, re.MULTILINE)
+    if len(digests) != 1 or fingerprint(digests[0]) != pin:
+        raise ValueError('APK signer does not match the single pinned owner certificate')
+    if not re.search(r'^Verified using v2 scheme .*: true\s*$', report, re.MULTILINE):
+        raise ValueError('APK Signature Scheme v2 is required for API 26 distribution')
+    return pin
+
+
 def contains_signature(apk):
     with zipfile.ZipFile(apk) as archive:
         if archive.testzip() is not None:
@@ -79,6 +94,7 @@ def main():
     parser.add_argument('--tools', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--signed', choices=('true', 'false'), required=True)
+    parser.add_argument('--expected-cert-sha256', default=os.environ.get('EXPECTED_CERT_SHA256', ''))
     options = parser.parse_args()
     options.out.mkdir(parents=True, exist_ok=True)
     badging = command(options.tools / 'aapt', 'dump', 'badging', options.apk).stdout
@@ -90,11 +106,9 @@ def main():
         raise ValueError('Release signing state differs from expected state')
     verification = command(options.tools / 'apksigner', 'verify', '--verbose', '--print-certs',
                            options.apk, allow_failure=not signed)
+    pin = None
     if signed:
-        if 'android debug' in verification.stdout.casefold():
-            raise ValueError('Android Debug certificate must not sign a distribution release')
-        if 'certificate SHA-256 digest:' not in verification.stdout:
-            raise ValueError('Signer certificate fingerprint missing')
+        pin = verify_signer(verification.stdout, options.expected_cert_sha256)
         (options.out / 'signer-public.txt').write_text(verification.stdout, encoding='utf-8')
     elif verification.returncode == 0:
         raise ValueError('Unsigned artifact unexpectedly passes signature verification')
@@ -103,7 +117,8 @@ def main():
     (options.out / 'manifest.txt').write_text(xmltree, encoding='utf-8')
     (options.out / 'signing-status.txt').write_text(status + '\n', encoding='utf-8')
     metadata = {'package': 'com.nexa.dev', 'variant': 'release', 'signing': status,
-                'application_flags': flags, 'apk_sha256': hashlib.sha256(options.apk.read_bytes()).hexdigest()}
+                'certificate_sha256': pin, 'application_flags': flags,
+                'apk_sha256': hashlib.sha256(options.apk.read_bytes()).hexdigest()}
     (options.out / 'release-verification.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(metadata, indent=2), flush=True)
 

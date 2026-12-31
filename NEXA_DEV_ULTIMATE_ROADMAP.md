@@ -155,3 +155,11 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 
 ## Aturan perluasan roadmap
 Batch 10–15 adalah target tambahan, bukan klaim implementasi. Pertahankan Batch 1–9 dan prioritaskan blocker keamanan, signing, runtime release dan production readiness. Audit HEAD, checkpoint dan CI terbaru sebelum bekerja; gunakan kembali komponen yang sudah ada. Implementasikan di branch Dev ini saja; jangan mengubah NeXa Public, main atau KeeyX tanpa instruksi terpisah. Integrasi lintas produk melalui kontrak API yang diuji, bukan penggabungan kode admin ke klien publik.
+
+
+## Batch 15 extension — Public Free & Top-Up Policy Control
+- [ ] Owner-only entitlement matrix Free/Top-Up: konfigurasi model, fitur, kuota harian, ukuran file, memory, projects/artifacts, voice, research, image generation, Model Battle, agent dan personalisasi; revisi, audit, rollback, staging dan remote config tanpa update APK publik.
+- [ ] Kelola paket prepaid, harga berdasarkan biaya aktual, promo, estimasi biaya, batas pengeluaran, saldo/ledger, notifikasi saldo, settlement atomik/idempotent, refund dan rekonsiliasi QRIS resmi. Jangan mengaktifkan pembayaran nyata sebelum kelayakan merchant, approval dan sandbox QA.
+- [ ] Saat saldo habis, entitlement kembali Free tanpa menghapus data; cegah saldo negatif dan tagihan ganda termasuk request paralel Model Battle. Free quota dan provider limits tetap berlaku. Owner Dev tidak dikenai kuota internal tambahan tetapi tetap tunduk pada biaya/limit provider.
+- [ ] Server-side enforcement independen dari client/AI; uji isolasi akun, bypass entitlement, concurrency, perubahan kebijakan, fallback, audit dan recovery. AI boleh menyiapkan rekomendasi; perubahan harga, kuota penting, promo, refund sensitif dan produksi mengikuti persetujuan owner.
+- [ ] Koordinasikan kontrak API versioned dengan NeXa Public; jangan gabungkan UI/admin, package, signing atau secret. Fitur publik baru (personalization, productivity, Android integrations, temporary chat) dikelola melalui capability/feature flags sesuai kebutuhan; tidak perlu menyalin UI publik ke Dev.

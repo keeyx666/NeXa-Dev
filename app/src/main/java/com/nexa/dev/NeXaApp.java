@@ -2,6 +2,7 @@ package com.nexa.dev;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -86,10 +87,31 @@ public final class NeXaApp extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String openId = intent.getStringExtra("open_conversation_id");
+        if (openId != null && !openId.isEmpty()) {
+            for (JSONObject c : conversations.recent(500)) {
+                if (c.optString("id").equals(openId)) { activeConversation = c; screen = SCREEN_CHAT; render(); return; }
+            }
+        }
+        String quick = intent.getStringExtra("quick_prompt");
+        if (quick != null && !quick.isEmpty()) {
+            if (activeConversation == null) activeConversation = conversations.startNew();
+            screen = SCREEN_CHAT;
+            render();
+            pendingQuickPrompt = quick;
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         io.shutdownNow();
         super.onDestroy();
     }
+
+    private String pendingQuickPrompt;
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -210,6 +232,19 @@ public final class NeXaApp extends Activity {
         button(actions, "Kelola Provider AI", false, () -> navigate(SCREEN_PROVIDERS));
         button(actions, "Pilih Mode & Model", false, () -> navigate(SCREEN_MODELS));
 
+        spacer(body, 8);
+        LinearLayout tools = col();
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(tools);
+        button(tools, "Karakter", false, () -> startActivity(new Intent(this, PersonaActivity.class)));
+        button(tools, "Cari", false, () -> startActivity(new Intent(this, SearchActivity.class)));
+
+        LinearLayout tools2 = col();
+        tools2.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(tools2);
+        button(tools2, "Ekspor", false, () -> startActivity(new Intent(this, ExportActivity.class)));
+        button(tools2, "Prompt Cepat", false, () -> startActivity(new Intent(this, QuickPromptsActivity.class)));
+
         spacer(body, 14);
         text(body, "Percakapan terakhir", 18, C_TEXT, true);
         if (conversations.count() == 0) {
@@ -291,6 +326,11 @@ public final class NeXaApp extends Activity {
         paint(input, C_PANEL, 16);
         input.setPadding(dp(14), dp(10), dp(14), dp(10));
         composer.addView(input, new LinearLayout.LayoutParams(-1, -2));
+        if (pendingQuickPrompt != null && !pendingQuickPrompt.isEmpty()) {
+            input.setText(pendingQuickPrompt);
+            input.setSelection(pendingQuickPrompt.length());
+            pendingQuickPrompt = null;
+        }
 
         LinearLayout row = col();
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -335,6 +375,13 @@ public final class NeXaApp extends Activity {
         HttpURLConnection conn = null;
         try {
             JSONArray history = new JSONArray();
+            String systemPrompt = PersonaActivity.activeSystemPrompt(prefs);
+            if (!systemPrompt.isEmpty()) {
+                JSONObject sys = new JSONObject();
+                sys.put("role", "system");
+                sys.put("content", systemPrompt);
+                history.put(sys);
+            }
             JSONArray msgs = conv.optJSONArray("messages");
             int start = Math.max(0, (msgs == null ? 0 : msgs.length()) - 21);
             if (msgs != null) {

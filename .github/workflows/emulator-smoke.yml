@@ -46,7 +46,7 @@ jobs:
     needs: apks
     name: Android API ${{ matrix.api }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -76,7 +76,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Exercise debug, durable jobs, migration, owner policy and backup
+      - name: Exercise chat, jobs, migration, owner policy, backup and Studio
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -90,6 +90,7 @@ jobs:
             PYTHONPATH=. python3 -u checks/emulator_archive.py ${{ matrix.api }}
             PYTHONPATH=. python3 -u checks/emulator_owner.py ${{ matrix.api }}
             PYTHONPATH=. python3 -u checks/emulator_backup.py ${{ matrix.api }}
+            PYTHONPATH=. python3 -u checks/emulator_studio.py ${{ matrix.api }}
       - name: Publish diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4

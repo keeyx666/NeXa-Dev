@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <application android:label="NeXa Dev Fixture" android:networkSecurityConfig="@xml/job_fixture_network" tools:replace="android:label" />
     <instrumentation android:name="com.nexa.dev.BackupInstrumentation" android:targetPackage="com.nexa.dev.fixture" android:functionalTest="true" />
+    <instrumentation android:name="com.nexa.dev.StudioInstrumentation" android:targetPackage="com.nexa.dev.fixture" android:functionalTest="true" />
 </manifest>

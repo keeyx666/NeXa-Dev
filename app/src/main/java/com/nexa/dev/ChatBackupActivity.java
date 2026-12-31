@@ -51,6 +51,8 @@ public final class ChatBackupActivity extends Activity {
         pane.text(body, "Token gateway dan secret provider tidak disertakan. Impor menambah salinan sesi baru, tanpa menghapus riwayat lama atau mengirim ulang pesan.", 15, ChatPane.MUTED);
         pane.button(body, "Ekspor riwayat", true, !transferring && !picking, this::confirmExport);
         pane.button(body, "Impor salinan riwayat", false, !transferring && !picking, () -> pick(IMPORT));
+        pane.button(body, "Studio lokal", false, !transferring && !picking,
+                () -> startActivity(new Intent(this, StudioActivity.class)));
         pane.button(body, "Kembali ke chat", false, !transferring && !picking, this::finish);
         pane.feedback(notice);
         pane.install();

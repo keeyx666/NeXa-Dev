@@ -369,10 +369,10 @@ public final class NeXaApp extends Activity {
             os.write(body.toString().getBytes(StandardCharsets.UTF_8));
             os.close();
             int code = conn.getResponseCode();
-            StringBuilder sb = new StringBuilder();
             BufferedReader r = new BufferedReader(new InputStreamReader(
                     code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(), StandardCharsets.UTF_8));
             String line;
+            StringBuilder sb = new StringBuilder();
             while ((line = r.readLine()) != null) sb.append(line);
             r.close();
             if (code < 200 || code >= 300) {
@@ -590,8 +590,8 @@ public final class NeXaApp extends Activity {
                 conn.setReadTimeout(40000);
                 String apiKey = p.optString("apiKey", "");
                 if (!apiKey.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + apiKey);
-                StringBuilder sb = new StringBuilder();
                 BufferedReader r = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
                 String line;
                 while ((line = r.readLine()) != null) sb.append(line);
                 r.close();
@@ -669,9 +669,7 @@ public final class NeXaApp extends Activity {
                 if (all.get(i).optString("name").equalsIgnoreCase(name)) { all.set(i, p); replaced = true; break; }
             }
             if (!replaced) all.add(p);
-            try {
-                prefs.edit().putString(KEY_PROVIDERS, new JSONArray(all).toString()).apply();
-            } catch (JSONException ignored) { return null; }
+            prefs.edit().putString(KEY_PROVIDERS, new JSONArray(all).toString()).apply();
             return p;
         }
 
@@ -680,9 +678,7 @@ public final class NeXaApp extends Activity {
             for (int i = 0; i < all.size(); i++) {
                 if (all.get(i).optString("id").equals(p.optString("id"))) { all.remove(i); break; }
             }
-            try {
-                prefs.edit().putString(KEY_PROVIDERS, new JSONArray(all).toString()).apply();
-            } catch (JSONException ignored) {}
+            prefs.edit().putString(KEY_PROVIDERS, new JSONArray(all).toString()).apply();
         }
     }
 

@@ -5,6 +5,7 @@ import re
 from .dev_access import DevGateway
 from .jobs import Jobs
 from .operations import with_health
+from .provider_router import LocalProvider, OwnerModels
 from .session import SessionVerifier
 from .worker_health import WorkerHeartbeat
 from .xemarux import Xemarux
@@ -12,10 +13,11 @@ from .xemarux import Xemarux
 
 class GatewayRuntime:
     def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
-                 public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False):
+                 public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False,
+                 local_provider=None):
         self.owner_subject = owner_subject
         self.verifier = verifier
-        self.provider = provider
+        self.provider = OwnerModels(provider, local_provider)
         self.jobs = jobs
         self.worker_heartbeat = WorkerHeartbeat(jobs)
         self.public_enabled = public_enabled
@@ -27,8 +29,8 @@ class GatewayRuntime:
             self.public_policy = PublicPolicy(jobs, policy_models)
         self.gateway = DevGateway(
             jobs, owner_subject=owner_subject, authenticate=self._authenticate_owner,
-            active_models=provider.active_models, public_allows=self._public_allows,
-            stream=provider.stream,
+            active_models=self.provider.catalog, model_active=self.provider.active,
+            public_allows=self._public_allows, stream=self.provider.stream,
         )
         app = self.gateway
         if self.public_policy is not None:
@@ -37,7 +39,7 @@ class GatewayRuntime:
         if public_enabled:
             from .public_access import with_public_jobs
             app = with_public_jobs(app, jobs=jobs, verifier=verifier, store=self.public_policy,
-                                   active_models=provider.active_models, owner_subject=owner_subject)
+                                   active_models=self._public_models, owner_subject=owner_subject)
         if mcp_enabled:
             from .mcp import with_readonly_mcp
             app = with_readonly_mcp(app, authorize=self._authenticate_owner,
@@ -52,8 +54,12 @@ class GatewayRuntime:
         subject = self.verifier.authenticate_owner(token)
         return subject if subject == self.owner_subject else None
 
+    def _public_models(self):
+        # Local owner models are deliberately never exposed to public policy or catalog.
+        return frozenset(model for model in self.provider.catalog() if not model.startswith('nexa-local/'))
+
     def _public_allows(self, subject, model):
-        if not self.public_enabled or self.public_policy is None:
+        if not self.public_enabled or self.public_policy is None or model.startswith('nexa-local/'):
             return False
         from .public_access import permits
         return permits(self.public_policy, subject, model)
@@ -81,16 +87,20 @@ def _optional_int(environ, name, default, minimum, maximum):
     return number
 
 
+def _approved(value, name):
+    models = sorted({item.strip() for item in value.split(',') if item.strip()})
+    if not models or not all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}', item) for item in models):
+        raise RuntimeError(name + ' contains invalid model IDs')
+    return models
+
+
 def create_runtime(environ=None):
     environ = os.environ if environ is None else environ
     owner = _required(environ, 'NEXA_OWNER_SUBJECT')
     if len(owner) > 256 or not owner.isprintable():
         raise RuntimeError('NEXA_OWNER_SUBJECT is invalid')
     verifier = SessionVerifier(_required(environ, 'NEXA_SESSION_SECRET'))
-    raw_models = _required(environ, 'NEXA_APPROVED_MODELS')
-    models = sorted({item.strip() for item in raw_models.split(',') if item.strip()})
-    if not models:
-        raise RuntimeError('NEXA_APPROVED_MODELS is required')
+    models = _approved(_required(environ, 'NEXA_APPROVED_MODELS'), 'NEXA_APPROVED_MODELS')
     flag = environ.get('NEXA_OWNER_POLICY', '0')
     public = environ.get('NEXA_PUBLIC_API', '0')
     worker = environ.get('NEXA_WORKER_REQUIRED', '0')
@@ -105,6 +115,14 @@ def create_runtime(environ=None):
         raise RuntimeError('NEXA_MCP_READONLY must be 0 or 1')
     worker_max_age = _optional_int(environ, 'NEXA_WORKER_MAX_AGE', 180, 30, 600)
     provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
+    local = None
+    local_endpoint = environ.get('NEXA_LOCAL_PROVIDER_URL')
+    local_models = environ.get('NEXA_LOCAL_MODELS')
+    if (local_endpoint is None) != (local_models is None):
+        raise RuntimeError('NEXA_LOCAL_PROVIDER_URL and NEXA_LOCAL_MODELS must be configured together')
+    if local_endpoint is not None:
+        native = _approved(local_models, 'NEXA_LOCAL_MODELS')
+        local = LocalProvider(local_endpoint, native)
     database = _required(environ, 'NEXA_JOBS_DB')
     if not os.path.isabs(database):
         raise RuntimeError('NEXA_JOBS_DB must be an absolute file path')
@@ -113,7 +131,8 @@ def create_runtime(environ=None):
                           jobs=Jobs(database, max_active=max_active),
                           policy_models=models if flag == '1' else None,
                           public_enabled=public == '1', worker_required=worker == '1',
-                          worker_max_age=worker_max_age, mcp_enabled=mcp == '1')
+                          worker_max_age=worker_max_age, mcp_enabled=mcp == '1',
+                          local_provider=local)
 
 
 def create_application():

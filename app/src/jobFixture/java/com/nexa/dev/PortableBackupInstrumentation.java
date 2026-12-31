@@ -81,7 +81,7 @@ public final class PortableBackupInstrumentation extends Instrumentation {
                     rejects(() -> BackupDocument.restoreChat(chat, read(unfinished.toByteArray()), password));
                 }
                 check(chat.sessions(0).size() == 1 && original.equals(chat.current().id), "Failed restore changed chat selection or count");
-                check(DRAFT.equals(chat.current().draft) && chat.page(original, 0, false).items.size() == 3, "Original chat changed");
+                check(DRAFT.equals(chat.current().draft) && chat.page(original, 0, false).items.length() == 3, "Original chat changed");
                 rejects(() -> BackupDocument.restoreStudio(studio, read(archive), password));
                 check(studio.workspaces(0).isEmpty(), "Rejected Studio restore initialized a workspace");
                 check(BackupDocument.restoreChat(chat, read(archive), password) == 1, "Chat roundtrip failed");

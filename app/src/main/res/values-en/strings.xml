@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English translations of the NeXa Dev owner/developer UI. -->
+<resources>
+    <!-- App shell -->
+    <string name="app_title">NeXa</string>
+    <string name="app_tagline">Your AI workspace, with a clear direction.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_back">Back</string>
+    <string name="action_new_chat">Start a new chat</string>
+    <string name="action_providers">Manage AI providers</string>
+    <string name="action_modes">Choose mode &amp; model</string>
+    <string name="action_personas">Personas</string>
+    <string name="action_search">Search</string>
+    <string name="action_export">Export</string>
+    <string name="action_quick_prompts">Quick prompts</string>
+    <string name="action_owner_console">Owner Console</string>
+    <string name="action_model_lab">Model Lab</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_use">Use</string>
+    <string name="action_add">Add</string>
+    <string name="status_active_provider">Active provider: %1$s</string>
+    <string name="status_sqlcipher_active">Encrypted SQLCipher storage is active</string>
+    <string name="empty_recent_conversations">No conversations yet. Start a new chat to fill this list.</string>
+    <string name="status_active">active</string>
+    <string name="empty_messages">No messages yet. Write something below to begin.</string>
+    <string name="input_message_hint">Write a message…</string>
+    <string name="action_send">Send</string>
+    <string name="demo_mode_offline">Demo mode (offline)</string>
+    <string name="section_recent_conversations">Recent conversations</string>
+
+    <!-- Quick prompts -->
+    <string name="quick_prompts_title">Quick prompts</string>
+    <string name="quick_prompts_subtitle">Tap a prompt to chat with it right away.</string>
+    <string name="quick_prompts_new_hint">New prompt…</string>
+    <string name="quick_prompts_add">Add prompt</string>
+    <string name="quick_prompts_empty">No quick prompts yet.</string>
+
+    <!-- Personas -->
+    <string name="personas_title">Personas &amp; system prompts</string>
+    <string name="personas_subtitle">The AI personality used when replying.</string>
+    <string name="personas_empty">No personas yet. Add your first persona.</string>
+    <string name="personas_add">Add persona</string>
+    <string name="personas_name_hint">Persona name</string>
+    <string name="personas_name_example">e.g. Patient Mentor</string>
+    <string name="personas_system_prompt_hint">System prompt</string>
+    <string name="personas_system_prompt_example">Answer concisely and precisely…</string>
+    <string name="personas_new_name">New persona</string>
+
+    <!-- Model lab -->
+    <string name="lab_title">Model Lab</string>
+    <string name="lab_select_scenario">Choose a test scenario</string>
+    <string name="lab_scenario_percent">Compare two offline fixtures without a production connection.</string>
+    <string name="lab_scenario_result">Local results that can be re-checked.</string>
+    <string name="lab_scenario_policy">Local policy for the Model Lab simulation.</string>
+    <string name="lab_needs_two_models">A comparison needs two active models.</string>
+    <string name="lab_open_controls">Open controls</string>
+    <string name="lab_pending_vote">Finish the pending rating</string>
+    <string name="lab_vote_hint">Pick the best answer to reveal the model identities.</string>
+    <string name="lab_skip_vote">Skip rating</string>
+    <string name="lab_skipped">Skipped</string>
+    <string name="tab_history">History</string>
+    <string name="tab_controls">Controls</string>
+    <string name="lab_compare_two">Compare two answers</string>
+</resources>

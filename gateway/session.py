@@ -1,0 +1,97 @@
+"""Short-lived signed sessions for use only by a trusted NeXa control plane."""
+import base64
+import hashlib
+import hmac
+import re
+import time
+
+
+_TOKEN_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-')
+# fullmatch already anchors both ends. Do not append a literal backslash-Z.
+_SCOPE = re.compile('[a-z][a-z0-9:_-]{1,63}', re.ASCII)
+# Canonical positive epoch seconds. A deterministic test clock may be near epoch zero.
+_EXPIRY = re.compile('[1-9][0-9]{0,11}', re.ASCII)
+
+
+def _subject(value):
+    return (isinstance(value, str) and 1 <= len(value) <= 256
+            and value.strip() == value and value.isprintable())
+
+
+def _encoded(value):
+    return base64.urlsafe_b64encode(value).rstrip(b'=').decode('ascii')
+
+
+def _decoded(value):
+    if not value or any(char not in _TOKEN_CHARS for char in value):
+        raise ValueError('Invalid token encoding')
+    padded = value + '=' * (-len(value) % 4)
+    raw = base64.urlsafe_b64decode(padded.encode('ascii'))
+    if _encoded(raw) != value:
+        raise ValueError('Non-canonical token encoding')
+    return raw
+
+
+class SessionVerifier:
+    """Verify compact HMAC sessions. Never expose issue() as an HTTP endpoint."""
+
+    def __init__(self, secret, *, now=time.time, max_lifetime=86400):
+        if isinstance(secret, str):
+            secret = secret.encode('utf-8')
+        if not isinstance(secret, bytes) or len(secret) < 32:
+            raise ValueError('NEXA_SESSION_SECRET must contain at least 32 bytes')
+        if not callable(now) or type(max_lifetime) is not int or not 60 <= max_lifetime <= 86400:
+            raise ValueError('Invalid session clock or lifetime')
+        self._secret = secret
+        self._now = now
+        self._max_lifetime = max_lifetime
+
+    def issue(self, subject, scopes, *, ttl=3600):
+        """Issue a token for an already authenticated control-plane session."""
+        if not _subject(subject) or not isinstance(scopes, (set, frozenset, list, tuple)):
+            raise ValueError('Invalid session subject or scopes')
+        if type(ttl) is not int or not 60 <= ttl <= self._max_lifetime:
+            raise ValueError('Invalid session lifetime')
+        if not scopes or not all(isinstance(scope, str) and _SCOPE.fullmatch(scope) for scope in scopes):
+            raise ValueError('Invalid session scope')
+        expires = str(int(self._now()) + ttl)
+        if not _EXPIRY.fullmatch(expires):
+            raise ValueError('Invalid session expiry')
+        body = '.'.join(('v1', _encoded(subject.encode('utf-8')),
+                         _encoded(' '.join(sorted(set(scopes))).encode('ascii')), expires))
+        if len(body) + 65 > 4096:
+            raise ValueError('Session is too large')
+        signature = hmac.new(self._secret, body.encode('ascii'), hashlib.sha256).hexdigest()
+        return body + '.' + signature
+
+    def _verify(self, token, required=None):
+        if (not isinstance(token, str) or not 32 <= len(token) <= 4096
+                or any(char not in _TOKEN_CHARS for char in token)):
+            return None
+        parts = token.split('.')
+        if len(parts) != 5 or parts[0] != 'v1' or not _EXPIRY.fullmatch(parts[3]):
+            return None
+        body = '.'.join(parts[:4])
+        expected = hmac.new(self._secret, body.encode('ascii'), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, parts[4]):
+            return None
+        try:
+            subject = _decoded(parts[1]).decode('utf-8')
+            scopes = _decoded(parts[2]).decode('ascii').split(' ')
+            expires = int(parts[3])
+        except (ValueError, UnicodeError):
+            return None
+        now = int(self._now())
+        if (not _subject(subject) or len(set(scopes)) != len(scopes)
+                or not all(_SCOPE.fullmatch(scope) for scope in scopes)
+                or not now < expires <= now + self._max_lifetime):
+            return None
+        if required is not None and required not in scopes:
+            return None
+        return subject
+
+    def authenticate(self, token):
+        return self._verify(token)
+
+    def authenticate_owner(self, token):
+        return self._verify(token, 'owner')

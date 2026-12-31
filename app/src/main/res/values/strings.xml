@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NeXa Dev owner/developer UI strings (Indonesian default).
+     Public consumer strings never live here. English lives in values-en. -->
+<resources>
+    <!-- App shell -->
+    <string name="app_title">NeXa</string>
+    <string name="app_tagline">Ruang kerja AI kamu, dengan arah yang jelas.</string>
+    <string name="nav_home">Beranda</string>
+    <string name="nav_back">Kembali</string>
+    <string name="action_new_chat">Mulai obrolan baru</string>
+    <string name="action_providers">Kelola Provider AI</string>
+    <string name="action_modes">Pilih Mode &amp; Model</string>
+    <string name="action_personas">Karakter</string>
+    <string name="action_search">Cari</string>
+    <string name="action_export">Ekspor</string>
+    <string name="action_quick_prompts">Prompt Cepat</string>
+    <string name="action_owner_console">Owner Console</string>
+    <string name="action_model_lab">Model Lab</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_use">Pakai</string>
+    <string name="action_add">Tambah</string>
+    <string name="status_active_provider">Provider aktif: %1$s</string>
+    <string name="status_sqlcipher_active">Penyimpanan terenkripsi SQLCipher aktif</string>
+    <string name="empty_recent_conversations">Belum ada percakapan. Mulai obrolan baru untuk mengisinya.</string>
+    <string name="status_active">aktif</string>
+    <string name="empty_messages">Belum ada pesan. Tulis sesuatu di bawah untuk memulai.</string>
+    <string name="input_message_hint">Tulis pesan…</string>
+    <string name="action_send">Kirim</string>
+    <string name="demo_mode_offline">Mode Demo (offline)</string>
+    <string name="section_recent_conversations">Percakapan terakhir</string>
+
+    <!-- Quick prompts -->
+    <string name="quick_prompts_title">Prompt Cepat</string>
+    <string name="quick_prompts_subtitle">Ketuk prompt untuk langsung mengobrol dengannya.</string>
+    <string name="quick_prompts_new_hint">Prompt baru…</string>
+    <string name="quick_prompts_add">Tambah Prompt</string>
+    <string name="quick_prompts_empty">Belum ada prompt cepat.</string>
+
+    <!-- Personas -->
+    <string name="personas_title">Karakter &amp; Prompt Sistem</string>
+    <string name="personas_subtitle">Kepribadian AI yang dipakai saat membalas.</string>
+    <string name="personas_empty">Belum ada karakter. Tambahkan karakter pertamamu.</string>
+    <string name="personas_add">Tambah Karakter</string>
+    <string name="personas_name_hint">Nama karakter</string>
+    <string name="personas_name_example">mis. Mentor Sabar</string>
+    <string name="personas_system_prompt_hint">Prompt sistem</string>
+    <string name="personas_system_prompt_example">Jawab dalam bahasa Indonesia, ringkas, dan tepat…</string>
+    <string name="personas_new_name">Karakter baru</string>
+
+    <!-- Model lab -->
+    <string name="lab_title">Model Lab</string>
+    <string name="lab_select_scenario">Pilih skenario uji</string>
+    <string name="lab_scenario_percent">Bandingkan dua fixture offline tanpa koneksi produksi.</string>
+    <string name="lab_scenario_result">Hasil lokal yang dapat diperiksa ulang.</string>
+    <string name="lab_scenario_policy">Kebijakan lokal untuk simulasi Model Lab.</string>
+    <string name="lab_needs_two_models">Perbandingan membutuhkan dua model aktif.</string>
+    <string name="lab_open_controls">Buka Kontrol</string>
+    <string name="lab_pending_vote">Selesaikan penilaian yang tertunda</string>
+    <string name="lab_vote_hint">Pilih jawaban terbaik untuk membuka identitas model.</string>
+    <string name="lab_skip_vote">Lewati penilaian</string>
+    <string name="lab_skipped">Dilewati</string>
+    <string name="tab_history">Riwayat</string>
+    <string name="tab_controls">Kontrol</string>
+    <string name="lab_compare_two">Bandingkan dua jawaban</string>
+</resources>

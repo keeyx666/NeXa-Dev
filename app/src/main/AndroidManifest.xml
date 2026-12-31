@@ -3,6 +3,7 @@
     <application android:allowBackup="false" android:label="@string/app_name" android:icon="@mipmap/ic_nexa_dev" android:roundIcon="@mipmap/ic_nexa_dev" android:theme="@style/Studio" android:usesCleartextTraffic="false" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".OwnerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".StudioActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ChatBackupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ChatActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>

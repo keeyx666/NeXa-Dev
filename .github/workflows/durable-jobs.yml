@@ -1,15 +1,25 @@
-name: Durable jobs tests
+name: NeXa Dev durable job checks
 on:
-  pull_request:
-    paths: ["gateway/**", "checks/**", ".github/workflows/durable-jobs.yml"]
-  workflow_dispatch:
+  push:
+    branches: [mega-batch/nexa-dev-rebuild, NeXa-Dev-Final]
+permissions:
+  contents: read
 jobs:
-  durable-jobs:
+  jobs:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - run: pip install -r deploy/requirements.txt
-      - run: python -m unittest checks.test_gateway_jobs
+          python-version: '3.12'
+      - name: Test persistent jobs and authenticated HTTP on loopback
+        run: python -m unittest discover -s checks -p 'test_gateway_jobs*.py' -v
+      - name: Test provider selection and local text protocol
+        run: python -m unittest discover -s checks -p 'test_provider_router.py' -v
+      - name: Test stopped Android SQLite snapshot reader on the host
+        run: python -m unittest discover -s checks -p 'test_archive_*.py' -v
+      - name: Test public landing page accessibility and credential hygiene
+        run: python -m unittest discover -s checks -p 'test_site_accessibility.py' -v

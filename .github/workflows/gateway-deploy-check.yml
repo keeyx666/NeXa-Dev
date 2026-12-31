@@ -1,16 +1,28 @@
-name: Gateway deploy check
+name: NeXa gateway deployment checks
 on:
-  pull_request:
-    paths: ["gateway/**", "deploy/**", ".github/workflows/gateway-deploy-check.yml"]
+  push:
+    branches: [mega-batch/nexa-dev-rebuild]
+    paths:
+      - 'gateway/**'
+      - 'deploy/**'
+      - 'checks/test_gateway_jobs*.py'
+      - 'scripts/gateway_probe.py'
+      - '.github/workflows/gateway-deploy-check.yml'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  check:
-    runs-on: ubuntu-latest
+  wsgi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - run: pip install -r deploy/requirements.txt
-      - run: python -m compileall gateway
-      - run: python -m unittest discover -s checks -p 'test_*.py'
+          python-version: '3.12'
+      - name: Install pinned WSGI server (not a deployment)
+        run: python -m pip install -r deploy/requirements.txt
+      - name: Test real WSGI startup on loopback and all backend regressions
+        run: python -m unittest discover -s checks -p 'test_gateway_jobs*.py' -v

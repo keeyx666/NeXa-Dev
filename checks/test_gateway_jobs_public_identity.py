@@ -1,15 +1,15 @@
-"""Public identity checks: public sessions must stay isolated from owner scope."""
 import unittest
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from gateway import public_access
+from checks import test_gateway_jobs_public_access as fixtures
 
-class PublicIdentityTest(unittest.TestCase):
-    def test_public_session_has_no_owner_scope(self):
-        session = public_access.issue_public_session("user-1")
-        self.assertEqual(session.scope, "public")
-        self.assertNotIn("owner", session.scope)
 
-if __name__ == "__main__":
-    unittest.main()
+class PublicIdentityTests(unittest.TestCase):
+    def test_owner_cannot_enter_public_queue_with_a_public_scope(self):
+        fixture = fixtures.PublicAccessTests(methodName='test_default_disabled_and_zero_revision_denies')
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.store.save('owner', 0, policy={**fixture.policy, 'subjects': ['owner']})
+        token = fixture.runtime.verifier.issue('owner', ['public:chat'], ttl=600)
+        self.assertEqual(401, fixture.request('/v1/public/models', token)[0])
+        self.assertEqual(401, fixture.request('/v1/public/chat/jobs', token, fixture.submission())[0])
+        self.assertFalse(fixture.runtime.run_one())
+        fixture.provider.generate.assert_not_called()

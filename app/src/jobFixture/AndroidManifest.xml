@@ -1,5 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET" />
-    <application android:networkSecurityConfig="@xml/job_fixture_network" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="NeXa Dev Fixture" android:networkSecurityConfig="@xml/job_fixture_network" tools:replace="android:label" />
+    <instrumentation android:name="com.nexa.f.BackupInstrumentation" android:targetPackage="com.nexa.f.fixture" android:functionalTest="true" />
+    <instrumentation android:name="com.nexa.f.StudioInstrumentation" android:targetPackage="com.nexa.f.fixture" android:functionalTest="true" />
+    <instrumentation android:name="com.nexa.f.StudioBackupInstrumentation" android:targetPackage="com.nexa.f.fixture" android:functionalTest="true" />
+    <instrumentation android:name="com.nexa.f.PortableBackupInstrumentation" android:targetPackage="com.nexa.f.fixture" android:functionalTest="true" />
 </manifest>

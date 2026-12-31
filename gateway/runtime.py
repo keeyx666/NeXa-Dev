@@ -3,6 +3,7 @@ import os
 
 from .dev_access import DevGateway
 from .jobs import Jobs
+from .operations import with_health
 from .session import SessionVerifier
 from .xemarux import Xemarux
 
@@ -21,7 +22,7 @@ class GatewayRuntime:
             public_allows=lambda subject, model: False,
             stream=provider.stream,
         )
-        self.application = self.gateway
+        self.application = with_health(self.gateway, jobs.path)
 
     def _authenticate_owner(self, token):
         # An owner scope alone is not enough for this single-account service.

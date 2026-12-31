@@ -5,7 +5,7 @@ import re
 from .dev_access import DevGateway
 from .jobs import Jobs
 from .operations import with_health
-from .provider_router import LocalProvider, OwnerModels
+from .provider_router import LOCAL_PREFIX, LocalProvider, OwnerModels
 from .session import SessionVerifier
 from .worker_health import WorkerHeartbeat
 from .xemarux import Xemarux
@@ -15,6 +15,10 @@ class GatewayRuntime:
     def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
                  public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False,
                  local_provider=None):
+        if provider is None and local_provider is None:
+            raise ValueError('At least one provider is required')
+        if public_enabled and (provider is None or policy_models is None):
+            raise ValueError('Public access requires a remote provider and owner policy management')
         self.owner_subject = owner_subject
         self.verifier = verifier
         self.provider = OwnerModels(provider, local_provider)
@@ -22,8 +26,6 @@ class GatewayRuntime:
         self.worker_heartbeat = WorkerHeartbeat(jobs)
         self.public_enabled = public_enabled
         self.public_policy = None
-        if public_enabled and policy_models is None:
-            raise ValueError('Public access requires owner policy management')
         if policy_models is not None:
             from .public_policy import PublicPolicy
             self.public_policy = PublicPolicy(jobs, policy_models)
@@ -55,11 +57,10 @@ class GatewayRuntime:
         return subject if subject == self.owner_subject else None
 
     def _public_models(self):
-        # Local owner models are deliberately never exposed to public policy or catalog.
-        return frozenset(model for model in self.provider.catalog() if not model.startswith('nexa-local/'))
+        return self.provider.remote_catalog()
 
     def _public_allows(self, subject, model):
-        if not self.public_enabled or self.public_policy is None or model.startswith('nexa-local/'):
+        if not self.public_enabled or self.public_policy is None or model.startswith(LOCAL_PREFIX):
             return False
         from .public_access import permits
         return permits(self.public_policy, subject, model)
@@ -100,7 +101,6 @@ def create_runtime(environ=None):
     if len(owner) > 256 or not owner.isprintable():
         raise RuntimeError('NEXA_OWNER_SUBJECT is invalid')
     verifier = SessionVerifier(_required(environ, 'NEXA_SESSION_SECRET'))
-    models = _approved(_required(environ, 'NEXA_APPROVED_MODELS'), 'NEXA_APPROVED_MODELS')
     flag = environ.get('NEXA_OWNER_POLICY', '0')
     public = environ.get('NEXA_PUBLIC_API', '0')
     worker = environ.get('NEXA_WORKER_REQUIRED', '0')
@@ -114,15 +114,29 @@ def create_runtime(environ=None):
     if mcp not in ('0', '1'):
         raise RuntimeError('NEXA_MCP_READONLY must be 0 or 1')
     worker_max_age = _optional_int(environ, 'NEXA_WORKER_MAX_AGE', 180, 30, 600)
-    provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
+    remote = environ.get('NEXA_REMOTE_PROVIDER', 'xemarux')
+    if remote not in ('xemarux', 'off'):
+        raise RuntimeError('NEXA_REMOTE_PROVIDER must be xemarux or off')
     local = None
     local_endpoint = environ.get('NEXA_LOCAL_PROVIDER_URL')
     local_models = environ.get('NEXA_LOCAL_MODELS')
     if (local_endpoint is None) != (local_models is None):
         raise RuntimeError('NEXA_LOCAL_PROVIDER_URL and NEXA_LOCAL_MODELS must be configured together')
     if local_endpoint is not None:
-        native = _approved(local_models, 'NEXA_LOCAL_MODELS')
-        local = LocalProvider(local_endpoint, native)
+        native = _approved(_required(environ, 'NEXA_LOCAL_MODELS'), 'NEXA_LOCAL_MODELS')
+        try:
+            local = LocalProvider(local_endpoint, native)
+        except ValueError as error:
+            raise RuntimeError(str(error)) from None
+    if remote == 'off':
+        if local is None or flag != '0' or public != '0':
+            raise RuntimeError('Local-only mode requires a local adapter and both public policy flags off')
+        provider, models = None, None
+    else:
+        models = _approved(_required(environ, 'NEXA_APPROVED_MODELS'), 'NEXA_APPROVED_MODELS')
+        if any(model.startswith(LOCAL_PREFIX) for model in models):
+            raise RuntimeError('NEXA_APPROVED_MODELS cannot use the owner-local namespace')
+        provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
     database = _required(environ, 'NEXA_JOBS_DB')
     if not os.path.isabs(database):
         raise RuntimeError('NEXA_JOBS_DB must be an absolute file path')

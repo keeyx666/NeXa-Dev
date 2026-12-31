@@ -1,10 +1,10 @@
 import unittest
-from checks.test_gateway_jobs_public_access import PublicAccessTests
+from checks import test_gateway_jobs_public_access as fixtures
 
 
 class PublicIdentityTests(unittest.TestCase):
     def test_owner_cannot_enter_public_queue_with_a_public_scope(self):
-        fixture = PublicAccessTests(methodName='test_default_disabled_and_zero_revision_denies')
+        fixture = fixtures.PublicAccessTests(methodName='test_default_disabled_and_zero_revision_denies')
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         fixture.store.save('owner', 0, policy={**fixture.policy, 'subjects': ['owner']})

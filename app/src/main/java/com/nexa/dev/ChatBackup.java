@@ -3,6 +3,8 @@ package com.nexa.dev;
 import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.util.JsonReader;
+import android.util.JsonToken;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -10,6 +12,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.io.StringReader;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
@@ -18,9 +21,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.json.JSONTokener;
 
-/** Call only on the serial archive executor. No network, credentials or SQL import. */
+/** Serial archive executor only. No network, credentials or SQL from a backup file. */
 final class ChatBackup {
     private static final String FORMAT = "nexa-chat-archive";
     private static final int LINE_LIMIT = 600_000;
@@ -35,9 +37,8 @@ final class ChatBackup {
         BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8));
         db.beginTransactionNonExclusive();
         try {
-            String selected = archive.current().id;
             record(writer, new JSONObject().put("type", "header").put("format", FORMAT)
-                    .put("version", 1).put("selected", selected));
+                    .put("version", 1).put("selected", archive.current().id));
             long sessionCount = 0, messageCount = 0;
             try (Cursor sessions = db.rawQuery("SELECT id,title,draft FROM sessions ORDER BY seq", null)) {
                 while (sessions.moveToNext()) {
@@ -75,26 +76,27 @@ final class ChatBackup {
     private static JSONObject read(BufferedReader reader) throws IOException, JSONException {
         String raw = line(reader);
         if (raw == null) throw new JSONException("Incomplete backup");
-        // The format is flat. Bound recursion before invoking Android's JSON parser.
-        boolean quoted = false, escaped = false;
-        int depth = 0;
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (quoted) {
-                if (escaped) escaped = false;
-                else if (c == '\\') escaped = true;
-                else if (c == '"') quoted = false;
-            } else if (c == '"') quoted = true;
-            else if (c == '{' || c == '[') {
-                if (++depth > 1) throw new JSONException("Nested backup record");
-            } else if (c == '}' || c == ']') depth--;
-            if (depth < 0) throw new JSONException("Invalid record depth");
+        // Native strict streaming parser: no recursion, comments, coercion or duplicate names.
+        JSONObject row = new JSONObject();
+        try (JsonReader json = new JsonReader(new StringReader(raw))) {
+            json.setLenient(false);
+            json.beginObject();
+            while (json.hasNext()) {
+                String name = json.nextName();
+                if (name.length() > 32 || row.has(name)) throw new JSONException("Invalid record name");
+                JsonToken token = json.peek();
+                if (token == JsonToken.STRING) row.put(name, json.nextString());
+                else if (token == JsonToken.NUMBER) {
+                    String number = json.nextString();
+                    if (!number.matches("0|[1-9][0-9]{0,18}")) throw new JSONException("Invalid integer");
+                    try { row.put(name, Long.parseLong(number)); }
+                    catch (NumberFormatException error) { throw new JSONException("Integer out of range"); }
+                } else throw new JSONException("Only flat string/integer records are supported");
+            }
+            json.endObject();
+            if (json.peek() != JsonToken.END_DOCUMENT) throw new JSONException("Trailing record data");
         }
-        if (quoted || depth != 0) throw new JSONException("Invalid backup record");
-        JSONTokener tokens = new JSONTokener(raw);
-        Object value = tokens.nextValue();
-        if (!(value instanceof JSONObject) || tokens.nextClean() != 0) throw new JSONException("Expected one record");
-        return (JSONObject) value;
+        return row;
     }
 
     private static void keys(JSONObject row, String... expected) throws JSONException {
@@ -109,7 +111,6 @@ final class ChatBackup {
         Object value = row.get(key);
         if (!(value instanceof String) || ((String) value).length() > limit) throw new JSONException("Invalid text");
         String result = (String) value;
-        // Refuse unpaired UTF-16 surrogates, including escaped JSON surrogates.
         for (int i = 0; i < result.length(); i++) {
             char c = result.charAt(i);
             if (Character.isHighSurrogate(c)) {
@@ -137,14 +138,14 @@ final class ChatBackup {
         String selected = text(header, "selected", 256);
         if (selected.isEmpty()) throw new JSONException("Missing selected session");
         SQLiteDatabase db = archive.getWritableDatabase();
-        // Disk-backed uniqueness tracking rather than an unbounded Java set.
-        db.execSQL("CREATE TEMP TABLE IF NOT EXISTS backup_seen(old_id TEXT PRIMARY KEY,new_id TEXT NOT NULL)");
-        db.execSQL("DELETE FROM backup_seen");
         db.beginTransaction();
         long sessionCount = 0, messageCount = 0;
         String active = null, selectedNew = null;
         boolean pending = false;
         try {
+            // Main-database staging is disk-backed and on this transaction's pinned connection.
+            // Both CREATE and DROP roll back with the import; no cleanup after a committed write.
+            db.execSQL("CREATE TABLE backup_import_seen(old_id TEXT PRIMARY KEY)");
             while (true) {
                 JSONObject row = read(reader);
                 String type = text(row, "type", 20);
@@ -155,6 +156,7 @@ final class ChatBackup {
                         throw new JSONException("Backup footer does not match");
                     }
                     db.execSQL("INSERT OR REPLACE INTO selection(slot,sid) VALUES(1,?)", new Object[]{selectedNew});
+                    db.execSQL("DROP TABLE backup_import_seen");
                     db.setTransactionSuccessful();
                     return sessionCount;
                 }
@@ -163,7 +165,7 @@ final class ChatBackup {
                     String old = text(row, "id", 256);
                     if (old.isEmpty()) throw new JSONException("Empty session ID");
                     active = UUID.randomUUID().toString();
-                    db.execSQL("INSERT INTO backup_seen(old_id,new_id) VALUES(?,?)", new Object[]{old, active});
+                    db.execSQL("INSERT INTO backup_import_seen(old_id) VALUES(?)", new Object[]{old});
                     db.execSQL("INSERT INTO sessions(id,title,draft) VALUES(?,?,?)", new Object[]{active,
                             text(row, "title", 120), text(row, "draft", ChatArchive.MAX_TEXT)});
                     if (old.equals(selected)) selectedNew = active;
@@ -182,19 +184,16 @@ final class ChatBackup {
                     if (status.equals("pending")) {
                         if (pending) throw new JSONException("Multiple pending replies");
                         pending = true;
-                        if (job.isEmpty()) status = "interrupted"; // Never restart an old SSE stream.
+                        if (job.isEmpty()) status = "interrupted";
                     }
                     ContentValues values = new ContentValues();
                     values.put("sid", active); values.put("role", role); values.put("status", status);
                     values.put("text", text(row, "text", ChatArchive.MAX_TEXT));
-                    if (!job.isEmpty()) values.put("job_id", job); // GET only after explicit user action.
+                    if (!job.isEmpty()) values.put("job_id", job);
                     db.insertOrThrow("messages", null, values);
                     messageCount++;
                 } else throw new JSONException("Unknown backup record");
             }
-        } finally {
-            db.endTransaction();
-            db.execSQL("DELETE FROM backup_seen");
-        }
+        } finally { db.endTransaction(); }
     }
 }

@@ -37,6 +37,12 @@ public final class MainActivity extends Activity {
     private String feedback = "";
     private final Random random = new Random();
 
+    @Override protected void attachBaseContext(android.content.Context base) {
+        android.content.res.Configuration config = AppLocale.resolveConfiguration(
+                base, base.getResources().getConfiguration());
+        super.attachBaseContext(base.createConfigurationContext(config));
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state); prefs = getSharedPreferences("sandbox", MODE_PRIVATE); lab = new Lab(this::allowed);
         try { history = new JSONArray(prefs.getString("history", "[]")); } catch (JSONException ex) { damaged = true; history = new JSONArray(); }
@@ -48,10 +54,10 @@ public final class MainActivity extends Activity {
     private boolean allowed(Model model) { return prefs.getBoolean(model.name(), true); }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private LinearLayout layout(boolean row) { LinearLayout v = new LinearLayout(this); v.setOrientation(row ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL); return v; }
-    private GradientDrawable shape(int color, int radius, int stroke) { GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); if (stroke != 0) d.setStroke(dp(1), stroke); return d; }
+    private GradientDrawable shape(int color, int radius, int stroke) { GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); if (stroke > 0) d.setStroke(dp(stroke), LINE); return d; }
     private TextView label(LinearLayout parent, String value, int size, int color) { TextView v = new TextView(this); v.setText(value); v.setTextSize(size); v.setTextColor(color); v.setPadding(0, dp(3), 0, dp(3)); v.setLineSpacing(dp(2), 1f); parent.addView(v, new LinearLayout.LayoutParams(-1, -2)); return v; }
     private TextView heading(LinearLayout parent, String value, int size) { TextView v = label(parent, value, size, TEXT); v.setTypeface(Typeface.DEFAULT, Typeface.BOLD); if (Build.VERSION.SDK_INT >= 28) v.setAccessibilityHeading(true); return v; }
-    private Button button(LinearLayout parent, String value, boolean primary, Runnable action) { Button b = new Button(this); b.setAllCaps(false); b.setText(value); b.setTextSize(14); b.setTextColor(primary ? BG : TEXT); b.setBackground(shape(primary ? MINT : SURFACE, 12, primary ? 0 : LINE)); b.setMinHeight(dp(48)); b.setMinimumWidth(0); b.setMinWidth(0); b.setPadding(dp(12), dp(8), dp(12), dp(8)); b.setOnClickListener(v -> action.run()); LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(5), 0, dp(5)); parent.addView(b, lp); return b; }
+    private Button button(LinearLayout parent, String value, boolean primary, Runnable action) { Button b = new Button(this); b.setAllCaps(false); b.setText(value); b.setTextSize(14); b.setTextColor(primary ? BG : TEXT); b.setMinHeight(dp(48)); b.setMinimumWidth(0); b.setMinWidth(0); b.setPadding(dp(12), dp(8), dp(12), dp(8)); b.setBackground(shape(primary ? MINT : SURFACE, 12, primary ? 0 : LINE)); b.setOnClickListener(v -> action.run()); LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(5), 0, dp(5)); parent.addView(b, lp); return b; }
 
     private void render() {
         LinearLayout root = layout(false); root.setBackgroundColor(BG); root.setOnApplyWindowInsetsListener((v, insets) -> { v.setPadding(insets.getSystemWindowInsetLeft() + dp(18), insets.getSystemWindowInsetTop() + dp(8), insets.getSystemWindowInsetRight() + dp(18), insets.getSystemWindowInsetBottom() + dp(8)); return insets; });

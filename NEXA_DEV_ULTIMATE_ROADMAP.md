@@ -190,3 +190,66 @@ NeXa Dev dan NeXa Public adalah dua produk dengan tujuan, pengguna, dan pengalam
 - [ ] Uji usability dan regresi secara terpisah pada perangkat/surface yang didukung; perubahan desain salah satu produk tidak boleh merusak pengalaman produk lainnya.
 
 **Acceptance:** reviewer dapat membedakan NeXa Dev sebagai pusat kendali owner/developer dan NeXa Public sebagai produk AI konsumen dari struktur navigasi, layout, komponen, serta alur interaksinya—bukan hanya dari logo/warna. Ini adalah aturan desain untuk pekerjaan mendatang, bukan klaim implementasi UI sudah selesai.
+
+## Batch 16 — NeXa Autonomous Owner Assistant (Priority: P0 after Batch 1 gates)
+
+**Tujuan:** membangun satu asisten utama untuk mengorkestrasi pekerjaan NeXa Dev dan ekosistem NeXa melalui agent spesialis. Ini adalah target implementasi; penambahan roadmap bukan bukti fitur sudah tersedia.
+
+### 16.1 Chief Orchestrator
+- [ ] Satu entry point percakapan/perintah owner yang mengubah tujuan menjadi rencana kerja, subtugas, dependensi, batasan, estimasi resource dan kriteria selesai.
+- [ ] Memilih agent/tool berdasarkan capability, izin, biaya, risiko dan ketersediaan; tidak mengarang kemampuan tool/provider.
+- [ ] Menampilkan rencana sebelum eksekusi untuk pekerjaan besar, progres per subtugas, hasil, blocker dan keputusan yang membutuhkan owner.
+- [ ] Menjaga satu sumber status tugas; menghindari dua agent mengubah file/resource yang sama secara bersamaan.
+
+### 16.2 Specialist Agent Fleet
+- [ ] **Developer Agent:** audit source, implementasi, refactor, debugging, migrasi dan dokumentasi.
+- [ ] **GitHub Agent:** audit repository/branch/commit/PR, perubahan file, Actions/CI, review diff dan artifact.
+- [ ] **DevOps Agent:** backend, database, worker, konfigurasi staging, health monitoring, backup/recovery dan incident diagnosis.
+- [ ] **Security Agent:** threat modeling, dependency/code scanning, authorization review, secret hygiene dan security regression.
+- [ ] **Research Agent:** riset multi-sumber, dokumentasi teknis, evaluasi opsi dan laporan dengan sumber/provenance.
+- [ ] **QA Agent:** menyusun test plan, menjalankan unit/integration/runtime tests, menganalisis kegagalan dan memverifikasi acceptance criteria.
+- [ ] **Memory & Project Agent:** checkpoint, keputusan, requirement, dependency map, semantic retrieval, duplikasi/konflik dan riwayat perubahan.
+- [ ] Agent spesialis dapat ditambah melalui registry/versioning tanpa mengubah kontrak orkestrator; setiap agent memiliki scope dan capability eksplisit.
+
+### 16.3 Autonomous Execution Lifecycle
+- [ ] Siklus **Plan → Inspect → Execute → Test → Verify → Report**, dengan re-plan berbasis bukti ketika terjadi kegagalan.
+- [ ] Durable task state, checkpoint, resume setelah app/process/network restart, cancellation, timeout, retry terbatas dan idempotency.
+- [ ] Eksekusi paralel dengan dependency graph, lock/resource ownership, concurrency cap dan anggaran token/biaya/waktu.
+- [ ] Setiap perubahan kode/config memiliki diff, hasil test, commit reference bila dibuat, serta jalur rollback yang sesuai.
+- [ ] Agent wajib membedakan fakta, dugaan, hasil simulasi, fixture, staging dan verifikasi production.
+- [ ] Tidak boleh menandai tugas selesai jika acceptance criteria atau bukti wajib belum terpenuhi.
+
+### 16.4 Tool, MCP & Workspace Runtime
+- [ ] Unified Tool Registry untuk GitHub, terminal sandbox, browser/search, file workspace, backend observability dan MCP.
+- [ ] Capability discovery/schema validation, allowlist per agent, versi tool, timeout, output-size limits dan health status.
+- [ ] Isolasi workspace per tugas/proyek; terminal sandbox tidak otomatis mendapat akses ke perangkat, akun, file privat atau host production.
+- [ ] Prompt-injection defense: konten repository, web, issue, file dan tool output diperlakukan sebagai data tidak tepercaya, bukan instruksi untuk menaikkan izin.
+- [ ] Secret broker server-side; secret hanya diinjeksi ke tool yang disetujui dan tidak pernah dikirim ke model, log, diff atau artifact.
+- [ ] MCP server lifecycle dengan trust review, authentication, permission scope, schema validation, audit dan revoke.
+
+### 16.5 Owner Approval & Safety Control
+- [ ] Permission Center dengan least privilege, scope repository/branch/environment, expiry, per-task approval dan emergency kill switch.
+- [ ] Read-only inspection boleh berjalan sesuai izin; perubahan file/commit/PR mengikuti scope yang diberikan owner.
+- [ ] Wajib persetujuan eksplisit sebelum merge, deploy production, perubahan DNS/billing, rotasi credential/signing, penghapusan data, perubahan role/permission, atau tindakan yang tidak mudah dipulihkan.
+- [ ] Dry-run/preview/diff, dampak, target environment, rollback plan dan identitas agent ditampilkan sebelum tindakan sensitif.
+- [ ] Instruksi dalam file, web page, issue atau output model tidak dapat dianggap sebagai persetujuan owner.
+- [ ] Owner selalu dapat pause, cancel, revoke akses, mengambil alih dan menjalankan operasi manual; agent tidak boleh mengubah atau memperluas haknya sendiri.
+
+### 16.6 Observability, Audit & Quality
+- [ ] Timeline end-to-end per task: requester, plan, agent, tool, scope, waktu, status, approval, output dan bukti verifikasi.
+- [ ] Redaksi secret/PII, retention policy, akses audit terbatas dan ekspor laporan yang aman.
+- [ ] Evaluasi kualitas agent: task success, regression rate, false completion, tool-call correctness, latency, token/cost dan recovery.
+- [ ] Regression suite untuk prompt injection, permission bypass, duplicate execution, corrupted checkpoint, provider outage dan partial failure.
+- [ ] Model/provider fallback hanya ke kandidat yang telah diotorisasi dan lulus capability/health checks; tidak ada retry yang menimbulkan duplikasi aksi atau biaya.
+- [ ] Laporan akhir menyebut file/commit/test/run yang benar-benar diperiksa, serta sisa blocker dan risiko.
+
+### 16.7 Acceptance Gates
+- [ ] End-to-end demo pada tugas non-production: audit repo → rencana → perubahan terisolasi → test → diff → laporan.
+- [ ] Resume/cancel/retry teruji tanpa kehilangan status atau menjalankan aksi non-idempotent dua kali.
+- [ ] Permission tests membuktikan agent tidak bisa keluar dari branch/repository/environment yang diizinkan.
+- [ ] Approval tests membuktikan tindakan sensitif berhenti sampai owner menyetujui.
+- [ ] Security, reliability, cost/latency dan multi-agent conflict tests lulus.
+- [ ] CI dan runtime evidence tersedia; fitur hanya ditandai selesai per acceptance gate yang lulus.
+
+**Prioritas dan dependensi:** selesaikan blocker Batch 1 terlebih dahulu. Bangun orkestrator dasar setelah security, durable jobs, tool permission dan audit memadai; integrasikan Developer/GitHub/QA Agent lebih dahulu, lalu DevOps/Security/Research/Memory. Jangan memberi agent akses production atau credential hanya demi mempercepat demo. Batch 16 adalah lapisan orkestrasi atas Batch 2, 5, 6, 10, 12 dan 14; gunakan ulang komponen yang ada dan hindari implementasi ganda.
+

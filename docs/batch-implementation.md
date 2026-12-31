@@ -1,25 +1,30 @@
 # Mega batch 31 Desember 2026 — implementasi dan batas akses
 
-Branch kerja tetap `mega-batch/nexa-dev-rebuild`. Tidak ada merge ke main, key distribusi buatan CI, deployment otomatis, penghapusan data pengguna atau perubahan DNS.
+Branch tetap `mega-batch/nexa-dev-rebuild`, aplikasi owner `com.nexa.dev`. Tidak ada merge ke main, key distribusi buatan CI, deployment otomatis, penghapusan data pengguna atau perubahan DNS.
 
-## Yang diimplementasikan
+## Implementasi
 
-- Provisioning signing pemilik melalui `scripts/signing_setup.py`, backup privat di luar checkout, verifikasi alias private-key dengan keytool/CSR, empat Secrets via stdin gh, public certificate pin, penolakan penggantian key yang tidak cocok. Identitas signing asli tidak dirotasi otomatis.
-- Release workflow membedakan unsigned audit dari distribusi installable, memeriksa pin sertifikat dan signature v2, serta gate setelah runtime API 26/35.
-- Build regression APK satu kali untuk dua API dan retry terbatas khusus kegagalan transport dependensi. Error kompilasi, test atau emulator tidak di-retry untuk menyamarkan kegagalan.
-- Public durable job API terpisah dan default OFF; subject/scope, flag chat, model policy, katalog aktif, isolasi akun, pencabutan akses dan pengecekan ulang sebelum inferensi diterapkan server-side. Attachment/workspace tetap tidak diklaim tersedia.
-- Restore database server ke file baru dengan karantina queued/running, retensi UUID/fingerprint dan rollback public policy ke deny-all. Tidak mempromosikan DB live atau mengirim ulang job backup.
-- Template Gunicorn/systemd/Nginx untuk single-host, WSGI loopback integration test, dan probe read-only fixed-host `api.hainexa.com` dengan TLS tervalidasi dan diagnostik tersanitasi.
-- Backup Android JSONL streaming, parser flat ketat, UTF-8/field/record limits, footer dan transaksi additive restore. Staging uniqueness disk-backed dibuat/dihapus dalam transaksi yang sama; tidak menambah schema permanen. Token/secret tidak diekspor. UI Storage Access Framework, konfirmasi plaintext, additive import dan koordinasi rotasi layar.
+- Signing pemilik melalui `scripts/signing_setup.py`: backup privat di luar checkout, verifikasi alias private key/password dengan keytool/CSR, empat Secrets via stdin gh, public certificate pin, larangan mengganti identitas yang sudah dipin. Tidak retry operasi tulis secara buta.
+- Release workflow memisahkan unsigned audit dan distribusi installable. Signed APK wajib apksigner, pin owner tunggal, signature v2, compiled flags aman serta smoke API 26/35. Jika identitas sudah dipin tetapi Secrets hilang, push juga gagal; tidak downgrade diam-diam ke unsigned.
+- Build regression APK sekali untuk dua API; retry terbatas hanya transport dependensi, tidak error kompilasi/test/emulator.
+- Public durable jobs default OFF: scope/subject, chat flag, model policy, katalog aktif, isolasi akun, revocation dan pengecekan ulang worker sebelum inferensi. Public attachment/workspace API tidak diaktifkan.
+- Server restore ke file baru: karantina queued/running, pertahankan UUID/fingerprint terminal, reset policy deny-all, hapus heartbeat lama. Tidak mempromosikan DB live atau mengirim ulang job backup.
+- Template Gunicorn/systemd/Nginx, host-only bootstrap sesi owner ke file privat, heartbeat progress worker dan optional readiness. Template env baru mengaktifkan requirement worker.
+- Fixed-host HTTPS probe read-only dengan TLS dan diagnostik tersanitasi. Workflow production menyimpan bukti timestamp/commit bahkan saat gate gagal. Tidak memakai token atau menjalankan inferensi pada CI production gate.
+- Android backup JSONL streaming, UTF-8/field/record limits, parser ketat, footer dan additive restore satu transaksi. UI SAF, plaintext consent dan koordinasi rotasi; token/secret tidak diekspor.
+- Studio lokal kini dapat dibuka **Chat → Arsip → Studio lokal**: SQLite workspace terpisah, prompt/memory manual, impor teks UTF-8 terbatas, konfirmasi sebelum menambah draf. Tidak ada auto-memory, upload file atau pengiriman chat otomatis. Pembatalan consent file mengaktifkan kembali kontrol UI.
+- MCP default OFF: owner-only, dua tool read-only, batas request dan Origin allowlist; tidak ada arbitrary URL, shell, file, provider calls atau server eksternal.
 
-## Akses yang masih diperlukan
+## Batas fitur
 
-Signing installable belum selesai sebelum pemilik memasok key asli (atau membuat key pertama di komputer pribadinya) dan provisioning Secrets berhasil. Tool MCP sesi ini tidak memiliki operasi penulisan Secrets atau terminal lokal pemilik. Jangan kirim password/keystore ke chat.
+Lampiran hanya teks UTF-8 lokal, bukan PDF/gambar/audio/OCR. Studio belum termasuk backup chat; hanya konteks yang sudah masuk draf/pesan ikut backup. Workspace bukan akun terpisah atau sinkronisasi cloud. MCP adalah fondasi JSON stateless, bukan klien Android/SDK interoperability lengkap. Nexa publik final serta login pengguna publik belum selesai.
 
-DNS/TLS/API production belum lulus probe. Template deployment dan test Gunicorn loopback bukan bukti server live. Diperlukan akses hosting/DNS, env privat, penerbit sesi owner tepercaya dan Xemarux live acceptance. Tidak ada provider key atau sesi production dipakai dalam CI ini.
+## Penghambat eksternal
 
-Lampiran, workspace UI/API lengkap, memory/prompt dan MCP belum diimplementasikan dalam batch ini. Aplikasi Nexa publik final serta login pengguna publik juga belum selesai. Integrasi alat eksternal nantinya wajib allowlist server, batas hak akses dan konfirmasi untuk mutasi.
+**Signing installable:** key asli/pertama harus dibuat/disediakan pemilik dan masuk ke empat Secrets + `NEXA_RELEASE_CERT_SHA256`. MCP sesi ini tidak menyediakan penulisan Secrets atau terminal komputer pemilik. Jangan mengirim password/keystore di chat. Dispatch `require_signed=true` adalah gate sebenarnya, bukan unsigned push audit.
+
+**Production:** diperlukan hosting/VPS, DNS/TLS, env privat, approved model IDs nyata, trusted owner/public login dan acceptance Xemarux live. Template dan Gunicorn loopback bukan deployment. Periksa [checkpoint](rebuild-checkpoint.md) serta production evidence; jangan menyebut backend live hanya karena build hijau.
 
 ## Verifikasi
 
-Bukti per commit dan tautan CI dicatat pada checkpoint setelah seluruh job terbaru selesai. Jangan memperluas hasil dari commit lama ke perubahan yang belum selesai diuji. Pengujian core backup di fixture Android membuktikan format SQLite roundtrip/rollback, bukan kompatibilitas semua penyedia cloud SAF atau uji perangkat fisik. File backup adalah plaintext; simpan di media privat/terenkripsi.
+Bukti commit dan tautan CI ada pada checkpoint. Studio instrumentasi menguji pagination, isolasi workspace, UTF-8/batas, draf oversize/pending dan cold reopen pada SQLite Android terisolasi; UI suite menguji navigasi dan konfirmasi draf. Backup fixture menguji roundtrip dan rollback input invalid. Uji tersebut bukan kompatibilitas seluruh provider SAF, uji perangkat fisik, atau inferensi live.

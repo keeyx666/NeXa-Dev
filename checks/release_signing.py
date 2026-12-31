@@ -24,8 +24,10 @@ def prepare(environ, *, require_signed=False):
     if count not in (0, 4):
         raise ValueError('Incomplete signing secrets; no fallback is permitted')
     if count == 0:
-        if require_signed:
-            raise ValueError('Installable release requires the four NEXA_RELEASE_* secrets and NEXA_RELEASE_CERT_SHA256 variable')
+        # After the owner pins an identity, loss of secrets is an error even on
+        # push. Never silently downgrade an established release path to unsigned.
+        if require_signed or environ.get('EXPECTED_CERT_SHA256', ''):
+            raise ValueError('Installable or pinned release requires all four NEXA_RELEASE_* secrets')
         return False
     fingerprint(environ.get('EXPECTED_CERT_SHA256', ''))
     if len(values[0]) > 128 * 1024:

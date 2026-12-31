@@ -165,7 +165,9 @@ public final class StudioActivity extends Activity {
         capture(); pendingWorkspace = current.id; picking = true; render("Pilih teks UTF-8. Tidak ada file yang diunggah.");
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*");
         try { startActivityForResult(intent, PICK_TEXT); }
-        catch (android.content.ActivityNotFoundException | SecurityException error) { picking = false; render("Pemilih dokumen tidak tersedia."); }
+        catch (android.content.ActivityNotFoundException | SecurityException error) {
+            picking = false; pendingWorkspace = ""; render("Pemilih dokumen tidak tersedia.");
+        }
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
@@ -173,12 +175,18 @@ public final class StudioActivity extends Activity {
         picking = false;
         Uri uri = data == null ? null : data.getData();
         if (result != RESULT_OK || uri == null || !"content".equals(uri.getScheme()) || pendingWorkspace.isEmpty()) {
+            pendingWorkspace = "";
             render("Impor lampiran dibatalkan."); return;
         }
         String workspace = pendingWorkspace; pendingWorkspace = "";
+        // The picker rendered disabled controls. Re-enable them before the consent
+        // dialog so cancel/back/outside-tap cannot leave Studio permanently locked.
+        render("Lampiran belum disalin. Konfirmasikan impor atau batalkan.");
         new AlertDialog.Builder(this).setTitle("Salin lampiran ke penyimpanan privat?")
                 .setMessage("Isi teks akan disimpan lokal di workspace. Tidak diunggah. Format/ukuran tidak valid ditolak tanpa menambah dokumen.")
-                .setNegativeButton("Batal", null).setPositiveButton("Impor teks", (d, n) -> work("Membaca lampiran teks…", store -> {
+                .setNegativeButton("Batal", (d, n) -> render("Impor lampiran dibatalkan."))
+                .setOnCancelListener(d -> render("Impor lampiran dibatalkan."))
+                .setPositiveButton("Impor teks", (d, n) -> work("Membaca lampiran teks…", store -> {
                     try (InputStream input = getContentResolver().openInputStream(uri)) {
                         if (input == null) throw new java.io.IOException("No document");
                         store.addDocument(workspace, "Teks " + System.currentTimeMillis(), input);

@@ -7,7 +7,7 @@ from time import monotonic
 
 from .dev_access import ProviderRateLimited
 from .jobs import ProviderUnavailable
-from .validation import strict_json, validate_messages
+from .validation import strict_json, valid_model, validate_messages
 
 LOCAL_PREFIX = 'nexa-local/'
 _ENDPOINT = re.compile(r'http://127\.0\.0\.1:([1-9][0-9]{0,4})/?')
@@ -55,16 +55,29 @@ class LocalProvider:
             raw = response.read(limit + 1)
             if len(raw) > limit:
                 raise ProviderUnavailable
-            try:
-                data = strict_json(raw)
-                rows = data['models']
-            except (KeyError, TypeError, ValueError, RecursionError):
-                raise ProviderUnavailable from None
-            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            rows = strict_json(raw)['models']
+            if not isinstance(rows, list):
                 raise ProviderUnavailable
-            return frozenset(row['name'] for row in rows if isinstance(row.get('name'), str)
-                             and row['name'] in self._models and type(row.get('size')) is int
-                             and row['size'] > 0 and not (row.get('remote_model') or row.get('remote_host')))
+            active = set()
+            seen = set()
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise ProviderUnavailable
+                name = row.get('name')
+                if not isinstance(name, str) or len(name) > 160 or not _MODEL.fullmatch(name) or name in seen:
+                    raise ProviderUnavailable
+                seen.add(name)
+                flags = (row.get('remote_model'), row.get('remote_host'))
+                if any(flag is not None and not isinstance(flag, str) for flag in flags):
+                    raise ProviderUnavailable
+                if any(flags):
+                    continue  # An explicitly remote entry need not have a local weight size.
+                size = row.get('size')
+                if type(size) is not int or size <= 0:
+                    raise ProviderUnavailable
+                if name in self._models:
+                    active.add(name)
+            return frozenset(active)
 
     def stream(self, model, messages):
         if model not in self._models:
@@ -82,10 +95,7 @@ class LocalProvider:
                 if (monotonic() >= deadline or not line.endswith(b'\n') or len(line) > _EVENT_MAX
                         or used > 4 * 1024 * 1024):
                     raise ProviderUnavailable
-                try:
-                    event = strict_json(line)
-                except (ValueError, RecursionError):
-                    raise ProviderUnavailable from None
+                event = strict_json(line)
                 if (not isinstance(event, dict) or 'error' in event or event.get('remote_model')
                         or event.get('remote_host') or type(event.get('done')) is not bool):
                     raise ProviderUnavailable
@@ -123,6 +133,23 @@ class OwnerModels:
             return self._local, model[len(LOCAL_PREFIX):]
         return self._remote, model
 
+    @staticmethod
+    def _checked_catalog(adapter, prefix):
+        if adapter is None:
+            raise ProviderUnavailable
+        try:
+            ids = adapter.active_models()
+        except ProviderRateLimited:
+            raise ProviderUnavailable from None
+        if not isinstance(ids, (list, tuple, set, frozenset)) or not all(
+                valid_model(model) and valid_model(prefix + model) for model in ids):
+            raise ProviderUnavailable
+        return frozenset(prefix + model for model in ids if prefix or not model.startswith(LOCAL_PREFIX))
+
+    def remote_catalog(self):
+        """Public consumers never query the owner-local daemon."""
+        return self._checked_catalog(self._remote, '')
+
     def catalog(self):
         result = set()
         reachable = False
@@ -130,22 +157,21 @@ class OwnerModels:
             if adapter is None:
                 continue
             try:
-                ids = adapter.active_models()
-            except (ProviderUnavailable, ProviderRateLimited):
+                ids = self._checked_catalog(adapter, prefix)
+            except ProviderUnavailable:
                 continue
             reachable = True
-            result.update(prefix + m for m in ids if prefix or not m.startswith(LOCAL_PREFIX))
+            result.update(ids)
         if not reachable:
             raise ProviderUnavailable
         return frozenset(result)
 
     def active(self, model):
-        adapter, native = self._route(model)
-        if adapter is None:
-            return False
+        adapter, _ = self._route(model)
         try:
-            return native in adapter.active_models()
-        except (ProviderUnavailable, ProviderRateLimited):
+            prefix = LOCAL_PREFIX if model.startswith(LOCAL_PREFIX) else ''
+            return model in self._checked_catalog(adapter, prefix)
+        except ProviderUnavailable:
             return False
 
     def stream(self, model, messages):

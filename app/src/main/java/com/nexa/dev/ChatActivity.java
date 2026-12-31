@@ -9,245 +9,309 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.LinearLayout;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONException;
-import org.json.JSONObject;
 
 public final class ChatActivity extends Activity {
-    private static final String SNAPSHOT = "snapshot";
-    private static final int MAX_SNAPSHOT = 1_000_000;
+    // Serialize archive work even across an activity recreation. Close is queued last.
+    private static final ExecutorService DISK = Executors.newSingleThreadExecutor(r -> new Thread(r, "nexa-chat-disk"));
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable checkpoint = this::saveDraft;
     private SharedPreferences prefs;
-    private ChatState state;
+    private ChatArchive archive;
+    private ChatHistory.View view;
     private ChatPane pane;
     private ChatGateway gateway;
     private ChatGateway.Operation operation;
-    private JSONObject activeReply;
-    private boolean redraw;
+    private long activeReply;
+    private String draft = "", streamText = "";
+    private boolean diskBusy, visible, redraw;
+
+    private interface DiskWork<T> { T run() throws JSONException; }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         prefs = getSharedPreferences("nexa_chat", MODE_PRIVATE);
-        String notice = "";
-        try {
-            gateway = new ChatGateway(prefs);
-            String raw = prefs.getString(SNAPSHOT, null);
-            if (raw != null && raw.length() > MAX_SNAPSHOT) throw new JSONException("Snapshot too large");
-            state = raw == null ? ChatState.empty() : new ChatState(raw);
-            if (state.recover()) {
-                notice = "Streaming sebelumnya terputus. Pesan tidak dikirim ulang.";
-                try { save(); } catch (JSONException ignored) { notice += " Penanda belum tersimpan."; }
+        archive = new ChatArchive(this);
+        reload();
+    }
+
+    private void reload() {
+        // A malformed gateway preference must not prevent offline history from opening.
+        if (gateway == null) try { gateway = new ChatGateway(prefs); }
+        catch (ClassCastException badSettings) { /* Offline mode remains usable. */ }
+        access("Membuka riwayat…", () -> {
+            boolean interrupted = archive.initialize(prefs.getString("snapshot", null));
+            return new Loaded(new ChatHistory.View(archive, 0, false), interrupted);
+        }, loaded -> show(loaded.view, loaded.interrupted ? "Streaming sebelumnya terputus. Pesan tidak dikirim ulang." : ""));
+    }
+
+    private static final class Loaded {
+        final ChatHistory.View view;
+        final boolean interrupted;
+        Loaded(ChatHistory.View view, boolean interrupted) { this.view = view; this.interrupted = interrupted; }
+    }
+
+    private <T> void access(String notice, DiskWork<T> task, Consumer<T> complete) {
+        diskBusy = true;
+        render(notice);
+        DISK.execute(() -> {
+            try {
+                T result = task.run();
+                ui.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    diskBusy = false;
+                    complete.accept(result);
+                });
+            } catch (Exception failure) {
+                ui.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    diskBusy = false;
+                    view = null; // Re-read disk before allowing another mutation.
+                    render("Riwayat belum bisa dibuka atau disimpan. Data lama tidak ditimpa.");
+                });
             }
-        } catch (JSONException | ClassCastException invalid) {
-            state = null;
-            notice = "Riwayat tidak bisa dibaca. Data lama tidak ditimpa.";
-        }
+        });
+    }
+
+    private void show(ChatHistory.View next, String notice) {
+        view = next;
+        draft = next.session.draft;
         render(notice);
     }
 
-    private JSONObject pendingJob() throws JSONException {
-        JSONObject item = state.pendingReply();
-        return item != null && GatewayJobClient.validId(item.optString("jobId")) ? item : null;
-    }
+    private boolean online() { return gateway != null && gateway.online(); }
 
     private void render(String notice) {
         ui.removeCallbacks(checkpoint);
         pane = new ChatPane(this);
         pane.title("NeXa Dev", 24);
-        boolean online = gateway != null && gateway.online(), busy = operation != null;
+        boolean online = online(), busy = diskBusy || operation != null;
         pane.text(pane.root, !online ? "Offline · Hanya di perangkat"
                 : gateway.durable ? "Gateway · Job tersimpan" : "Gateway · Streaming", 13, ChatPane.MINT);
         LinearLayout nav = pane.row(pane.root);
-        pane.button(nav, "Sesi chat", false, state != null && !busy, this::chooseSession);
-        pane.button(nav, "Gateway", false, state != null && !busy, this::configure);
+        pane.button(nav, "Sesi chat", false, view != null && !busy, () -> chooseSession(0));
+        pane.button(nav, "Gateway", false, view != null && gateway != null && !busy, this::configure);
         pane.button(nav, "Model Lab", false, !busy, () -> startActivity(new Intent(this, MainActivity.class)));
         pane.feedback(notice);
-        if (state != null) try {
-            JSONObject job = pendingJob();
-            pane.title(state.current().getString("title"), 20);
-            if (job != null && !online && notice.isEmpty()) {
-                pane.feedback("Job tersimpan. Masukkan token akun owner yang sama untuk mengecek hasil.");
-            }
-            pane.history(state.messages(), online);
-            LinearLayout actions = pane.input(state.draft(), !busy && job == null, () -> {
-                ui.removeCallbacks(checkpoint);
-                ui.postDelayed(checkpoint, 700);
+        if (view == null) {
+            if (!busy) pane.button(pane.row(pane.root), "Muat ulang riwayat", true, true, this::reload);
+            pane.install();
+            return;
+        }
+        ChatArchive.Message pending = view.pending;
+        boolean job = pending != null && GatewayJobClient.validId(pending.jobId);
+        pane.title(view.session.title, 20);
+        if (job && !online && notice.isEmpty()) {
+            pane.feedback("Job tersimpan. Masukkan token akun owner yang sama untuk mengecek hasil.");
+        }
+        if (view.page.older || view.page.newer) {
+            LinearLayout pages = pane.row(pane.root);
+            if (view.page.older) pane.button(pages, "Pesan lebih lama", false, !busy, () -> page(false));
+            if (view.page.newer) pane.button(pages, "Pesan lebih baru", false, !busy, () -> page(true));
+        }
+        pane.history(view.page.items, online);
+        LinearLayout actions = pane.input(draft, !busy && pending == null, () -> {
+            draft = pane.composer.getText().toString();
+            ui.removeCallbacks(checkpoint);
+            ui.postDelayed(checkpoint, 700);
+        });
+        if (operation != null) {
+            if (operation.jobs != null) pane.button(actions, "Jeda cek", false, true, this::pauseJob);
+            else pane.button(actions, "Hentikan", false, true, this::stopStream);
+        } else if (!diskBusy && job) {
+            pane.button(actions, "Cek status", true, true, () -> {
+                if (online()) startJob(pending, null, false); else if (gateway != null) configure();
             });
-            if (busy) {
-                if (operation.jobs != null) pane.button(actions, "Jeda cek", false, true, this::pauseJob);
-                else pane.button(actions, "Hentikan", false, true, this::stopStream);
-            } else if (job != null) {
-                pane.button(actions, "Cek status", true, true, () -> {
-                    if (gateway.online()) startJob(job, null, false); else configure();
-                });
-                pane.button(actions, "Batalkan job", false, online, () -> confirmCancel(job));
-                pane.button(actions, "Lepas pelacakan", false, true, () -> abandon(job));
-            } else {
-                pane.button(actions, online ? "Kirim ke gateway" : "Simpan offline", true, true, this::submit);
-            }
-        } catch (JSONException invalid) { pane.feedback("Sesi tidak bisa dibaca."); }
+            pane.button(actions, "Batalkan job", false, online, () -> confirmCancel(pending));
+            pane.button(actions, "Lepas pelacakan", false, true, () -> abandon(pending));
+        } else if (!diskBusy && pending == null) {
+            pane.button(actions, online ? "Kirim ke gateway" : "Simpan offline", true, true, this::submit);
+        }
         pane.install();
     }
 
     private void configure() {
-        gateway.configure(pane, notice -> {
-            String text = writeDraft() ? notice : notice + " Draf belum tersimpan.";
-            render(text);
-        });
-    }
-
-    private void save() throws JSONException {
-        String raw = state.encode();
-        if (raw.length() > MAX_SNAPSHOT || !prefs.edit().putString(SNAPSHOT, raw).commit()) {
-            throw new JSONException("Penyimpanan chat belum berhasil");
-        }
-    }
-
-    private boolean writeDraft() {
-        if (state == null || pane.composer == null || operation != null) return true;
-        try {
-            String draft = pane.composer.getText().toString();
-            if (!draft.equals(state.draft())) { state.draft(draft); save(); }
-            return true;
-        } catch (JSONException failure) { return false; }
+        saveDraft();
+        gateway.configure(pane, notice -> { saveDraft(); render(notice); });
     }
 
     private void saveDraft() {
-        if (!writeDraft()) pane.feedback("Draf belum bisa disimpan.");
-    }
-
-    private void restore(String before) {
-        if (before != null) try { state = new ChatState(before); }
-        catch (JSONException impossible) { state = null; }
-    }
-
-    private void chooseSession() {
-        JSONArray sessions = state.sessions();
-        String[] titles = new String[sessions.length()];
-        for (int i = 0; i < titles.length; i++) titles[i] = sessions.optJSONObject(i).optString("title");
-        new AlertDialog.Builder(this).setTitle("Sesi chat").setItems(titles, (d, i) -> select(i))
-                .setPositiveButton("Chat baru", (d, i) -> select(-1)).setNegativeButton("Tutup", null).show();
-    }
-
-    private void select(int index) {
-        if (operation != null) return;
-        if (!writeDraft()) { pane.feedback("Simpan draf terlebih dahulu."); return; }
-        String before = null;
-        try {
-            before = state.encode();
-            if (index == -1) state.create();
-            else state.select(state.sessions().getJSONObject(index).getString("id"));
-            save();
-            render("");
-        } catch (JSONException failure) { restore(before); pane.feedback("Sesi tidak bisa dibuka atau disimpan."); }
-    }
-
-    private void submit() {
-        if (state == null || operation != null || pane.composer == null) return;
-        String prompt = pane.composer.getText().toString();
-        if (prompt.trim().isEmpty()) { pane.feedback("Tulis pesan terlebih dahulu."); return; }
-        if (gateway.online() && gateway.model.isEmpty()) { pane.feedback("Isi ID model di Gateway."); return; }
-        String before = null;
-        try {
-            if (pendingJob() != null) return;
-            state.draft(prompt);
-            before = state.encode();
-            JSONObject reply = state.begin(prompt);
-            if (!gateway.online()) {
-                JSONArray items = state.messages();
-                items.remove(items.length() - 1);
-                save();
-                render("Pesan disimpan offline. Belum dikirim.");
-                return;
+        ui.removeCallbacks(checkpoint);
+        if (view == null || view.pending != null || operation != null || diskBusy) return;
+        String session = view.session.id, text = draft;
+        DISK.execute(() -> {
+            try { archive.draft(session, text); }
+            catch (Exception error) {
+                ui.post(() -> {
+                    if (!isDestroyed() && !isFinishing() && view != null && !diskBusy && operation == null
+                            && session.equals(view.session.id) && draft.equals(text)) pane.feedback("Draf belum bisa disimpan.");
+                });
             }
-            JSONArray messages = state.requestMessages("");
-            if (gateway.durable) {
-                String id = UUID.randomUUID().toString();
-                byte[] body = GatewayJobClient.submission(id, gateway.model, messages);
-                reply.put("jobId", id);
-                save(); // Never start POST until the UUID has been persisted.
-                startJob(reply, body, false);
-            } else {
-                int index = state.messages().length() - 1;
-                save();
-                ChatGateway.Operation op = start(reply, false, "Menghubungi gateway NeXa…");
-                op.stream(gateway.token, gateway.model, messages, text -> {
-                    if (operation == op && updateReply(reply, "pending", text)) pane.transcript.refreshMessage(index);
-                }, result -> finish(op, result));
-            }
-        } catch (JSONException failure) {
-            restore(before);
-            pane.feedback("Pesan belum dikirim. Periksa batas riwayat dan konteks atau gunakan sesi baru.");
+        });
+    }
+
+    private void page(boolean forward) {
+        long pivot = forward ? view.page.last : view.page.first;
+        saveDraft();
+        access("Membuka halaman…", () -> new ChatHistory.View(archive, pivot, forward),
+                next -> { view = next; render(""); });
+    }
+
+    private void chooseSession(long before) {
+        saveDraft();
+        access("Membuka sesi…", () -> archive.sessions(before), rows -> showSessions(before, rows));
+    }
+
+    private void showSessions(long before, List<ChatArchive.Session> rows) {
+        render("");
+        if (!visible) return;
+        int count = Math.min(ChatArchive.SESSION_PAGE, rows.size()), offset = before == 0 ? 0 : 1;
+        String[] titles = new String[count + offset];
+        if (offset != 0) titles[0] = "Sesi terbaru";
+        for (int i = 0; i < count; i++) titles[i + offset] = rows.get(i).title;
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Sesi chat")
+                .setItems(titles, (d, i) -> {
+                    if (i < offset) chooseSession(0); else select(rows.get(i - offset).id);
+                }).setPositiveButton("Chat baru", (d, i) -> select(null)).setNegativeButton("Tutup", null);
+        if (rows.size() > count) dialog.setNeutralButton("Sesi lebih lama", (d, i) -> chooseSession(rows.get(count - 1).order));
+        dialog.show();
+    }
+
+    private void select(String id) {
+        ChatHistory.View previous = view;
+        String text = draft;
+        access("Membuka sesi…", () -> {
+            if (previous.pending == null) archive.draft(previous.session.id, text);
+            archive.selectOrCreate(id);
+            return new ChatHistory.View(archive, 0, false);
+        }, next -> show(next, ""));
+    }
+
+    private static final class Submission {
+        final ChatHistory.View next;
+        final JSONArray messages;
+        final byte[] body;
+        Submission(ChatHistory.View next, JSONArray messages, byte[] body) {
+            this.next = next; this.messages = messages; this.body = body;
         }
     }
 
-    private ChatGateway.Operation start(JSONObject reply, boolean durable, String notice) {
+    private void submit() {
+        if (view == null || diskBusy || operation != null || view.pending != null) return;
+        String text = draft;
+        if (text.trim().isEmpty()) { pane.feedback("Tulis pesan terlebih dahulu."); return; }
+        ChatArchive.Session session = view.session;
+        boolean online = online(), durable = online && gateway.durable;
+        String model = online ? gateway.model : "";
+        if (online && model.isEmpty()) { pane.feedback("Isi ID model di Gateway."); return; }
+        access("Menyimpan pesan…", () -> {
+            archive.draft(session.id, text);
+            String job = durable ? UUID.randomUUID().toString() : "";
+            JSONArray messages = null;
+            byte[] body = null;
+            if (online) try {
+                messages = ChatHistory.context(archive, session.id, text);
+                if (durable) body = GatewayJobClient.submission(job, model, messages);
+            } catch (JSONException oversized) { return new Submission(null, null, null); }
+            // The prompt and pending row (including UUID) commit together, before any POST.
+            long rowId = archive.begin(session, text, online, job);
+            ChatHistory.View next = new ChatHistory.View(archive, 0, false);
+            if (online && (next.pending == null || next.pending.id != rowId || !job.equals(next.pending.jobId))) {
+                throw new JSONException("Pending reply not found after commit");
+            }
+            return new Submission(next, messages, body);
+        }, submission -> {
+            if (submission.next == null) { render("Pesan belum dikirim: prompt terlalu besar untuk gateway. Draf tetap disimpan."); return; }
+            view = submission.next;
+            draft = view.session.draft;
+            if (!online) { render("Pesan disimpan offline. Belum dikirim."); return; }
+            ChatArchive.Message reply = view.pending;
+            if (!visible) {
+                if (durable) render("Pelacakan disimpan. Cek status; tidak ada pengiriman otomatis.");
+                else persistReply(reply.id, "interrupted", "", "Streaming belum dimulai. Pesan tidak dikirim ulang.");
+            } else if (durable) startJob(reply, submission.body, false);
+            else {
+                ChatGateway.Operation op = start(reply, false, "Menghubungi gateway NeXa…");
+                op.stream(gateway.token, model, submission.messages, value -> partial(op, reply.id, value), result -> finish(op, result));
+            }
+        });
+    }
+
+    private ChatGateway.Operation start(ChatArchive.Message reply, boolean durable, String notice) {
         ChatGateway.Operation op = new ChatGateway.Operation(ui, durable);
         operation = op;
-        activeReply = reply;
+        activeReply = reply.id;
+        streamText = reply.text;
         render(notice);
         return op;
     }
 
-    private void startJob(JSONObject reply, byte[] body, boolean cancel) {
-        if (operation != null || !gateway.online()) return;
+    private void startJob(ChatArchive.Message reply, byte[] body, boolean cancel) {
+        if (operation != null || diskBusy || !visible || !online()) return;
         ChatGateway.Operation op = start(reply, true, cancel ? "Meminta pembatalan job…" : "Menghubungi gateway NeXa…");
-        op.job(gateway.token, reply.optString("jobId"), body, cancel, notice -> {
+        op.job(gateway.token, reply.jobId, body, cancel, notice -> {
             if (operation == op) pane.feedback(notice);
         }, result -> finish(op, result));
     }
 
-    private boolean updateReply(JSONObject item, String status, String text) {
-        if (text.length() > ChatState.MAX_TEXT) return false;
-        String previous = item.optString("text"), oldStatus = item.optString("status");
+    private void partial(ChatGateway.Operation op, long id, String text) {
+        if (operation != op || text.length() > ChatArchive.MAX_TEXT) return;
+        streamText = text;
         try {
-            item.put("text", text).put("status", status);
-            save();
-            return true;
-        } catch (JSONException failure) {
-            try { item.put("text", previous).put("status", oldStatus); }
-            catch (JSONException impossible) { /* Keys and values are strings. */ }
-            return false;
-        }
+            int index = view.page.partial(id, text);
+            if (index >= 0) pane.transcript.refreshMessage(index);
+        } catch (JSONException invalid) { pane.feedback("Tampilan balasan sementara belum bisa diperbarui."); }
+        DISK.execute(() -> {
+            try { archive.update(id, "pending", text); }
+            catch (Exception ignored) { /* Terminal write reports failure; do not log chat content. */ }
+        });
     }
 
     private void finish(ChatGateway.Operation op, ChatJobFlow.Outcome result) {
         if (operation != op) return;
-        String notice = result.notice;
-        if (result.expired) gateway.token = "";
-        if (result.status != null && !updateReply(activeReply, result.status, result.text)) {
-            notice = "Balasan belum bisa disimpan di perangkat.";
-            if (op.jobs != null) notice += " ID job dipertahankan; coba cek lagi setelah ruang cukup.";
-            else updateReply(activeReply, "interrupted", activeReply.optString("text"));
-        }
+        long id = activeReply;
         operation = null;
-        activeReply = null;
-        render(notice);
+        activeReply = 0;
+        streamText = "";
+        if (result.expired) gateway.token = "";
+        if (result.status == null) render(result.notice);
+        else persistReply(id, result.status, result.text, result.notice);
     }
 
-    private void confirmCancel(JSONObject item) {
+    private void persistReply(long id, String status, String text, String notice) {
+        access("Menyimpan status…", () -> {
+            archive.update(id, status, text);
+            return new ChatHistory.View(archive, 0, false);
+        }, next -> show(next, notice));
+    }
+
+    private void confirmCancel(ChatArchive.Message reply) {
         new AlertDialog.Builder(this).setTitle("Batalkan job?")
                 .setMessage("Pembatalan di NeXa tidak menjamin pemrosesan di provider ikut berhenti.")
-                .setNegativeButton("Kembali", null).setPositiveButton("Batalkan job", (d, n) -> startJob(item, null, true)).show();
+                .setNegativeButton("Kembali", null).setPositiveButton("Batalkan job", (d, n) -> startJob(reply, null, true)).show();
     }
 
-    private void abandon(JSONObject item) {
+    private void abandon(ChatArchive.Message reply) {
         new AlertDialog.Builder(this).setTitle("Lepas pelacakan?")
                 .setMessage("Ini tidak membatalkan job server. Balasan tidak akan diambil lagi dari chat ini.")
                 .setNegativeButton("Kembali", null).setPositiveButton("Lepas", (d, n) -> {
-                    if (operation != null) return;
-                    render(updateReply(item, "interrupted", "Pelacakan dilepas di perangkat.")
-                            ? "Job server tidak dibatalkan." : "Perubahan belum tersimpan.");
+                    if (!visible || operation != null || diskBusy) return;
+                    persistReply(reply.id, "interrupted", "Pelacakan dilepas di perangkat.", "Job server tidak dibatalkan.");
                 }).show();
     }
 
     private void detach() {
         ChatGateway.Operation op = operation;
         operation = null;
-        activeReply = null;
+        activeReply = 0;
+        streamText = "";
         if (op != null) op.detach();
     }
 
@@ -260,16 +324,17 @@ public final class ChatActivity extends Activity {
         ChatGateway.Operation op = operation;
         if (op == null || op.jobs != null) return;
         op.detach();
-        finish(op, new ChatJobFlow.Outcome("interrupted", activeReply.optString("text"), "Streaming dihentikan.", false));
+        finish(op, new ChatJobFlow.Outcome("interrupted", streamText, "Streaming dihentikan.", false));
     }
 
     @Override protected void onStart() {
         super.onStart();
+        visible = true;
         if (redraw) { redraw = false; render("Pengecekan dijeda. Job tidak dibatalkan."); }
     }
 
     @Override protected void onStop() {
-        ui.removeCallbacks(checkpoint);
+        visible = false;
         if (operation != null && operation.jobs != null) { detach(); redraw = true; }
         else saveDraft();
         super.onStop();
@@ -279,6 +344,7 @@ public final class ChatActivity extends Activity {
         detach();
         if (gateway != null) gateway.token = "";
         ui.removeCallbacksAndMessages(null);
+        DISK.execute(archive::close);
         super.onDestroy();
     }
 }

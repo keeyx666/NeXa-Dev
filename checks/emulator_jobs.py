@@ -1,7 +1,5 @@
 """Exercise durable chat via the isolated fixture APK on a disposable emulator."""
 import argparse
-from pathlib import Path
-from xml.etree import ElementTree as ET
 
 import emulator_smoke as ui
 from job_fixture import COLLECTION, EXPIRED, MODEL, OTHER, OWNER, PORT, eventually, serve
@@ -34,7 +32,6 @@ def configure(token, first=False):
     fields = [n for n in ui.snapshot().iter('node') if n.get('package') == APP and n.get('class') == EDIT]
     left, top, right, bottom = ui.bounds(fields[1])
     ui.adb('shell', 'input', 'tap', str((left + right) // 2), str((top + bottom) // 2))
-    ui.expect(clazz=EDIT, focused=True, password=True) if False else None
     eventually(lambda: any(n.get('focused') == 'true' and n.get('password') == 'true'
                            for n in ui.snapshot().iter('node') if n.get('package') == APP))
     ui.adb('shell', 'input', 'text', token)
@@ -90,7 +87,7 @@ def exercise(server):
     stop()
     assert server.row(job_id)['status'] == 'running'
     prefs = ui.adb('exec-out', 'run-as', APP, 'cat', 'shared_prefs/nexa_chat.xml')
-    assert job_id in prefs and OWNER not in prefs
+    assert job_id not in prefs and OWNER not in prefs  # The UUID now resides in SQLite.
     finish(server, future, job_id, result)
     start = len(server.audit())
     cold_start()

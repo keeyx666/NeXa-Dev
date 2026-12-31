@@ -2,4 +2,5 @@
     <application android:label="NeXa Dev Fixture" android:networkSecurityConfig="@xml/job_fixture_network" tools:replace="android:label" />
     <instrumentation android:name="com.nexa.dev.BackupInstrumentation" android:targetPackage="com.nexa.dev.fixture" android:functionalTest="true" />
     <instrumentation android:name="com.nexa.dev.StudioInstrumentation" android:targetPackage="com.nexa.dev.fixture" android:functionalTest="true" />
+    <instrumentation android:name="com.nexa.dev.StudioBackupInstrumentation" android:targetPackage="com.nexa.dev.fixture" android:functionalTest="true" />
 </manifest>

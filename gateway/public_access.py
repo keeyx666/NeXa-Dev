@@ -12,10 +12,11 @@ def permits(store, subject, model=None):
             and (model is None or model in policy['models']))
 
 
-def with_public_jobs(application, *, jobs, verifier, store, active_models):
+def with_public_jobs(application, *, jobs, verifier, store, active_models, owner_subject):
     def authenticate(token):
-        # Reuse the existing session verifier; no independent token format/issuer.
-        return verifier._verify(token, SCOPE)
+        subject = verifier._verify(token, SCOPE)
+        # A public-scoped session must never inherit DevGateway's owner exemption.
+        return subject if subject != owner_subject else None
 
     def allows(subject, model):
         return permits(store, subject, model) and model in active_models()
@@ -31,7 +32,6 @@ def with_public_jobs(application, *, jobs, verifier, store, active_models):
             subject = authenticate(match[1]) if match else None
             if not _valid_subject(subject):
                 return _reply(start, 401, {'error': 'public_session_required'})
-            # Revocation affects reads and replays too, before accessing a stored result.
             if not permits(store, subject):
                 return _reply(start, 403, {'error': 'public_access_denied'})
             if path == PREFIX + '/models':
@@ -42,7 +42,6 @@ def with_public_jobs(application, *, jobs, verifier, store, active_models):
                     'capabilities': {'chat': True, 'attachments': False, 'workspaces': False}})
         except Exception:
             return _reply(start, 503, {'error': 'public_policy_unavailable'})
-        # Only the existing strict jobs routes are remapped; no public owner/SSE routes.
         rewritten = dict(env)
         rewritten['PATH_INFO'] = '/v1' + path[len(PREFIX):]
         return jobs_app(rewritten, start)

@@ -34,7 +34,7 @@ class GatewayRuntime:
         if public_enabled:
             from .public_access import with_public_jobs
             app = with_public_jobs(app, jobs=jobs, verifier=verifier, store=self.public_policy,
-                                   active_models=provider.active_models)
+                                   active_models=provider.active_models, owner_subject=owner_subject)
         self.application = with_health(app, jobs.path)
 
     def _authenticate_owner(self, token):
@@ -45,7 +45,6 @@ class GatewayRuntime:
         if not self.public_enabled or self.public_policy is None:
             return False
         from .public_access import permits
-        # Jobs.run_one calls this again after claiming, before provider.generate.
         return permits(self.public_policy, subject, model)
 
     def run_one(self, *, lease_seconds=120):
@@ -72,7 +71,6 @@ def _optional_int(environ, name, default, minimum, maximum):
 
 
 def create_runtime(environ=None):
-    """Build HTTP/worker components from private server-only configuration."""
     environ = os.environ if environ is None else environ
     owner = _required(environ, 'NEXA_OWNER_SUBJECT')
     if len(owner) > 256 or not owner.isprintable():

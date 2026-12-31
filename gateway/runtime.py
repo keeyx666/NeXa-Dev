@@ -1,5 +1,6 @@
 """Owner-only NeXa Dev runtime. Importing this module does not start a service."""
 import os
+import re
 
 from .dev_access import DevGateway
 from .jobs import Jobs
@@ -40,6 +41,18 @@ def _required(environ, name):
     return value
 
 
+def _optional_int(environ, name, default, minimum, maximum):
+    value = environ.get(name)
+    if value is None:
+        return default
+    if not re.fullmatch(r'[0-9]{1,5}', value):
+        raise RuntimeError(name + ' must be a decimal integer')
+    number = int(value)
+    if not minimum <= number <= maximum:
+        raise RuntimeError(name + ' is outside the allowed range')
+    return number
+
+
 def create_runtime(environ=None):
     """Build the HTTP and worker components from server-only configuration."""
     environ = os.environ if environ is None else environ
@@ -57,8 +70,9 @@ def create_runtime(environ=None):
     # cannot reliably be shared by the HTTP and worker processes.
     if not os.path.isabs(database):
         raise RuntimeError('NEXA_JOBS_DB must be an absolute file path')
+    max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
     return GatewayRuntime(owner_subject=owner, verifier=verifier,
-                          provider=provider, jobs=Jobs(database))
+                          provider=provider, jobs=Jobs(database, max_active=max_active))
 
 
 def create_application():

@@ -5,7 +5,7 @@ import json
 import re
 import sqlite3
 
-from .jobs import Conflict
+from .jobs import Conflict, QueueFull
 
 _COLLECTION = '/v1/chat/jobs'
 _ITEM = re.compile(r'/v1/chat/jobs/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(/cancel)?\Z')
@@ -76,6 +76,8 @@ def make_app(jobs, *, authenticate, allows):
             status, payload, extras = error.status, {'error': error.code}, []
         except Conflict:
             status, payload, extras = 409, {'error': 'job_id_conflict'}, []
+        except QueueFull:
+            status, payload, extras = 429, {'error': 'queue_full'}, [('Retry-After', '3')]
         except PermissionError:
             status, payload, extras = 403, {'error': 'model_not_allowed'}, []
         except ValueError:

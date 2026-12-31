@@ -1,4 +1,18 @@
 plugins { id 'com.android.application' }
+
+// Distribution credentials are injected by CI/local environment, never committed.
+def releaseSigning = [
+    storeFile: System.getenv('NEXA_RELEASE_STORE_FILE'),
+    storePassword: System.getenv('NEXA_RELEASE_STORE_PASSWORD'),
+    keyAlias: System.getenv('NEXA_RELEASE_KEY_ALIAS'),
+    keyPassword: System.getenv('NEXA_RELEASE_KEY_PASSWORD')
+]
+def signingValues = releaseSigning.values().count { it != null && !it.isEmpty() }
+if (signingValues != 0 && signingValues != releaseSigning.size()) {
+    throw new GradleException('Release signing requires all four NEXA_RELEASE_* environment variables.')
+}
+def hasReleaseSigning = signingValues == releaseSigning.size()
+
 android {
     namespace 'com.nexa.dev'
     compileSdk 35
@@ -11,7 +25,25 @@ android {
         buildConfigField 'String', 'JOB_ORIGIN', '"https://api.hainexa.com"'
     }
     buildFeatures { buildConfig true }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            distribution {
+                storeFile file(releaseSigning.storeFile)
+                storePassword releaseSigning.storePassword
+                keyAlias releaseSigning.keyAlias
+                keyPassword releaseSigning.keyPassword
+            }
+        }
+    }
     buildTypes {
+        release {
+            debuggable false
+            jniDebuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) signingConfig signingConfigs.distribution
+        }
         jobFixture {
             initWith debug
             applicationIdSuffix '.fixture'

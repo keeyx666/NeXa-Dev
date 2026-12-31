@@ -46,11 +46,18 @@ def stopped_archive():
     stop()
     with TemporaryDirectory(prefix='nexa-archive-fixture-') as folder:
         path = Path(folder) / 'archive.db'
-        for suffix in ('', '-wal'):
+        # Android 26 has no standalone `test` executable for run-as. Run the
+        # shell builtin as the fixture UID, and never skip an advertised file
+        # when its actual read fails. Stop the app before copying any siblings.
+        for suffix in ('', '-wal', '-shm'):
             remote = DB + suffix
-            if suffix and not ui.adb('shell', f'if run-as {APP} test -f {remote}; then echo yes; fi'):
-                continue
-            Path(str(path) + suffix).write_bytes(ui.adb('exec-out', 'run-as', APP, 'cat', remote, binary=True))
+            if suffix:
+                present = ui.adb('shell', f"run-as {APP} sh -c 'if [ -f {remote} ]; then echo yes; else echo no; fi'")
+                assert present in ('yes', 'no'), 'Cannot determine SQLite sidecar presence'
+                if present == 'no':
+                    continue
+            data = ui.adb('exec-out', 'run-as', APP, 'cat', remote, binary=True)
+            Path(str(path) + suffix).write_bytes(data)
         with closing(sqlite3.connect(path.as_uri() + '?mode=rw', uri=True)) as db:
             assert db.execute('PRAGMA quick_check(1)').fetchall() == [('ok',)]
             yield db

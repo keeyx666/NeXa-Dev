@@ -31,6 +31,25 @@ class StorageSecurityContractTests(unittest.TestCase):
         for node in (extract.find("cloud-backup"), extract.find("device-transfer"), legacy):
             self.assertEqual(domains, {e.attrib["domain"] for e in node.findall("exclude") if e.attrib["path"] == "."})
 
+    def test_owner_console_is_gated_by_device_verification(self):
+        """Owner controls must never render without platform device verification."""
+        java = APP / "src/main/java/com/nexa/f"
+        access = (java / "OwnerAccess.java").read_text()
+        # The gate uses the platform prompt; the app never handles a credential.
+        self.assertIn("BiometricPrompt", access)
+        self.assertIn("Authenticators.BIOMETRIC_STRONG", access)
+        self.assertIn("Authenticators.DEVICE_CREDENTIAL", access)
+        # No credential capture: no EditText input and no password storage.
+        self.assertNotIn("EditText", access)
+        self.assertNotIn("InputType", access)
+        # Cancelled prompt and auth error both re-lock; unlock sets true only after success.
+        self.assertEqual(2, access.count('putBoolean("unlocked", false)'))
+        self.assertEqual(1, access.count('putBoolean("unlocked", true)'))
+        owner = (java / "OwnerActivity.java").read_text()
+        self.assertIn("guardOrRender", owner)
+        self.assertIn("access.unlocked()", owner)
+        self.assertIn("lockOnBackground", owner)
+
     def test_vault_wiring(self):
         java = APP / "src/main/java/com/nexa/f"
         for name in ("ChatArchive.java", "StudioStore.java"):

@@ -24,6 +24,7 @@ public final class OwnerActivity extends Activity {
     private static final int BG = 0xff101317, SURFACE = 0xff191f26, LINE = 0xff34424a;
     private static final int TEXT = 0xfff3f6f7, MUTED = 0xffb1bcc6, MINT = 0xff79e5c2, WARN = 0xffffbc93;
     private SharedPreferences preferences;
+    private OwnerAccess access;
     private AlertDialog gatewayDialog;
     private int page;
     private String notice = "";
@@ -31,8 +32,23 @@ public final class OwnerActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         preferences = getSharedPreferences("owner_console", MODE_PRIVATE);
+        access = OwnerAccess.of(this);
         if (state != null) page = Math.max(0, Math.min(3, state.getInt("page", 0)));
-        render();
+        guardOrRender();
+    }
+
+    /** Renders owner controls only after the platform verifies the device owner. */
+    private void guardOrRender() {
+        if (access.unlocked()) {
+            render();
+            return;
+        }
+        access.unlock(this::render);
+    }
+
+    @Override protected void onPause() {
+        access.lockOnBackground();
+        super.onPause();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -50,7 +66,7 @@ public final class OwnerActivity extends Activity {
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private LinearLayout layout(boolean row) { LinearLayout v = new LinearLayout(this); v.setOrientation(row ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL); return v; }
-    private GradientDrawable shape(int color, int radius, int stroke) { GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); if (stroke != 0) d.setStroke(dp(1), stroke); return d; }
+    private GradientDrawable shape(int color, int radius, int stroke) { GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); if (stroke > 0) d.setStroke(dp(stroke), LINE); return d; }
 
     private TextView text(LinearLayout parent, String value, int size, int color) {
         TextView v = new TextView(this); v.setText(value); v.setTextSize(size); v.setTextColor(color); v.setLineSpacing(dp(2), 1f); v.setPadding(0, dp(4), 0, dp(4)); parent.addView(v, new LinearLayout.LayoutParams(-1, -2)); return v;

@@ -37,7 +37,7 @@ import java.util.concurrent.Executors;
  * NeXa Dev — aplikasi chat AI multi-provider.
  *
  * Fitur inti mengadopsi konsep dari RikkaHub (rikkahub/rikkahub): dukungan banyak
- * provider LLM, percakapan, katalog model, dan karakter asisten. Seluruh kode,
+ * provider LLM, percakapan, katalog model, dan pemilihan model. Seluruh kode,
  * desain, dan antarmuka ditulis ulang untuk NeXa dengan UI/UX orisinal
  * dan berbahasa Indonesia. Tidak ada kode, aset, atau materi visual RikkaHub
  * yang disalin. RikkaHub adalah proyek pihak ketiga berlisensi GPL-3.0;
@@ -166,7 +166,7 @@ public final class NeXaApp extends Activity {
         setContentView(root);
     }
 
-    private void goto(int target) {
+    private void navigate(int target) {
         screen = target;
         render();
     }
@@ -210,10 +210,10 @@ public final class NeXaApp extends Activity {
         body.addView(actions);
         button(actions, "Mulai obrolan baru", true, () -> {
             activeConversation = conversations.startNew();
-            goto(SCREEN_CHAT);
+            navigate(SCREEN_CHAT);
         });
-        button(actions, "Kelola Provider AI", false, () -> goto(SCREEN_PROVIDERS));
-        button(actions, "Pilih Mode & Model", false, () -> goto(SCREEN_MODELS));
+        button(actions, "Kelola Provider AI", false, () -> navigate(SCREEN_PROVIDERS));
+        button(actions, "Pilih Mode & Model", false, () -> navigate(SCREEN_MODELS));
 
         spacer(body, 14);
         text(body, "Percakapan terakhir", 18, C_TEXT, true);
@@ -226,7 +226,7 @@ public final class NeXaApp extends Activity {
                 card.setPadding(dp(16), dp(12), dp(16), dp(12));
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
                 clp.setMargins(0, dp(5), 0, dp(5));
-                card.setOnClickListener(v -> { activeConversation = c; goto(SCREEN_CHAT); });
+                card.setOnClickListener(v -> { activeConversation = c; navigate(SCREEN_CHAT); });
                 body.addView(card, clp);
                 text(card, c.optString("title", "Percakapan"), 16, C_TEXT, true);
                 text(card, c.optString("preview", ""), 13, C_MUTED, false);
@@ -246,12 +246,12 @@ public final class NeXaApp extends Activity {
         back.setTextSize(15);
         back.setTextColor(C_ACCENT);
         back.setPadding(0, 0, 0, dp(10));
-        back.setOnClickListener(v -> goto(SCREEN_HOME));
+        back.setOnClickListener(v -> navigate(SCREEN_HOME));
         head.addView(back);
         String title = activeConversation != null ? activeConversation.optString("title", "Percakapan") : "Percakapan baru";
         text(head, title, 22, C_TEXT, true);
         String who = activeProvider == null ? "Mode Demo (offline)"
-                : activeProvider.optString("name", "?") + " \u00b7 " + activeProvider.optString("model", "model belum dipilih");
+                : activeProvider.optString("name", "?") + " \u00b7 " + activeProvider.optString("model", "model belum dipilih"));
         text(head, who, 13, C_MUTED, false);
         root.addView(head);
 
@@ -309,7 +309,7 @@ public final class NeXaApp extends Activity {
         String content = input.getText().toString().trim();
         if (content.isEmpty()) return;
         if (activeConversation == null) activeConversation = conversations.startNew();
-        JSONObject conv = activeConversation;
+        final JSONObject conv = activeConversation;
         conversations.append(conv, "user", content);
         input.setText("");
         render();
@@ -321,7 +321,8 @@ public final class NeXaApp extends Activity {
             } else {
                 reply = askRemote(conv, content);
             }
-            runOnUiThread(() -> { conversations.append(conv, "assistant", reply); if (screen == SCREEN_CHAT) render(); });
+            final String finalReply = reply;
+            runOnUiThread(() -> { conversations.append(conv, "assistant", finalReply); if (screen == SCREEN_CHAT) render(); });
         });
     }
 
@@ -392,7 +393,7 @@ public final class NeXaApp extends Activity {
     // ============================ PROVIDER ============================
 
     private void renderProviders(LinearLayout root) {
-        header(root, "Provider AI", "Tambah dan kelola sumber kecerdasan NeXa.", () -> goto(SCREEN_HOME));
+        header(root, "Provider AI", "Tambah dan kelola sumber kecerdasan NeXa.", () -> navigate(SCREEN_HOME));
         ScrollView scroll = new ScrollView(this);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout body = col();
@@ -421,7 +422,7 @@ public final class NeXaApp extends Activity {
         spacer(body, 10);
         LinearLayout actions = col();
         body.addView(actions);
-        button(actions, "Tambah Provider", true, () -> { editingProvider = null; goto(SCREEN_EDITOR); });
+        button(actions, "Tambah Provider", true, () -> { editingProvider = null; navigate(SCREEN_EDITOR); });
     }
 
     private void renderProviderList(LinearLayout list) {
@@ -440,16 +441,16 @@ public final class NeXaApp extends Activity {
             list.addView(card, clp);
             boolean isActive = activeProvider != null && activeProvider.optString("id").equals(cp.optString("id"));
             text(card, name + (isActive ? "  \u00b7  aktif" : ""), 17, isActive ? C_ACCENT : C_TEXT, true);
-            text(card, cp.optString("baseUrl", "") + "  \u00b7  " + cp.optJSONArray("models") .length() + " model", 13, C_MUTED, false);
+            text(card, cp.optString("baseUrl", "") + "  \u00b7  " + (cp.optJSONArray("models") == null ? 0 : cp.optJSONArray("models").length()) + " model", 13, C_MUTED, false);
             LinearLayout row = col();
             row.setOrientation(LinearLayout.HORIZONTAL);
             card.addView(row);
             button(row, "Pakai", false, () -> {
                 activeProvider = providers.find(cp.optString("id"));
                 if (activeProvider != null) providers.persistActive(activeProvider.optString("id"));
-                goto(SCREEN_HOME);
+                navigate(SCREEN_HOME);
             });
-            button(row, "Ubah", false, () -> { editingProvider = cp; goto(SCREEN_EDITOR); });
+            button(row, "Ubah", false, () -> { editingProvider = cp; navigate(SCREEN_EDITOR); });
             button(row, "Hapus", false, () -> new AlertDialog.Builder(this)
                     .setTitle("Hapus provider")
                     .setMessage("Hapus provider '" + name + "'? Percakapan yang ada tetap tersimpan.")
@@ -471,7 +472,7 @@ public final class NeXaApp extends Activity {
 
     private void renderEditor(LinearLayout root) {
         boolean isEdit = editingProvider != null;
-        header(root, isEdit ? "Ubah Provider" : "Tambah Provider", "Konfigurasi endpoint dan kunci akses.", () -> goto(SCREEN_PROVIDERS));
+        header(root, isEdit ? "Ubah Provider" : "Tambah Provider", "Konfigurasi endpoint dan kunci akses.", () -> navigate(SCREEN_PROVIDERS));
         ScrollView scroll = new ScrollView(this);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout body = col();
@@ -499,11 +500,13 @@ public final class NeXaApp extends Activity {
             if (n.isEmpty() || u.isEmpty()) return;
             JSONObject saved = providers.save(n, u, key.getText().toString().trim(),
                     isEdit ? editingProvider.optJSONArray("models") : null);
-            activeProvider = saved;
-            providers.persistActive(saved.optString("id"));
-            goto(SCREEN_PROVIDERS);
+            if (saved != null) {
+                activeProvider = saved;
+                providers.persistActive(saved.optString("id"));
+            }
+            navigate(SCREEN_PROVIDERS);
         });
-        button(actions, "Batal", false, () -> goto(SCREEN_PROVIDERS));
+        button(actions, "Batal", false, () -> navigate(SCREEN_PROVIDERS));
     }
 
     private EditText field(LinearLayout parent, String value, String hint) {
@@ -521,7 +524,7 @@ public final class NeXaApp extends Activity {
     // ============================ MODE & MODEL ============================
 
     private void renderModels(LinearLayout root) {
-        header(root, "Mode & Model", "Atur model aktif NeXa.", () -> goto(SCREEN_HOME));
+        header(root, "Mode & Model", "Atur model aktif NeXa.", () -> navigate(SCREEN_HOME));
         ScrollView scroll = new ScrollView(this);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout body = col();
@@ -532,7 +535,7 @@ public final class NeXaApp extends Activity {
         if (activeProvider == null) {
             text(body, "Mode Demo (offline). Tambahkan provider untuk memakai model sungguhan.", 14, C_MUTED, false);
             spacer(body, 6);
-            button(body, "Kelola Provider", true, () -> goto(SCREEN_PROVIDERS));
+            button(body, "Kelola Provider", true, () -> navigate(SCREEN_PROVIDERS));
         } else {
             text(body, activeProvider.optString("name", "?"), 16, C_ACCENT_2, true);
             text(body, activeProvider.optString("baseUrl", ""), 13, C_MUTED, false);
@@ -559,7 +562,7 @@ public final class NeXaApp extends Activity {
                         providers.save(activeProvider.optString("name", ""), activeProvider.optString("baseUrl", ""),
                                 activeProvider.optString("apiKey", ""), activeProvider.optJSONArray("models"));
                         activeProvider = providers.find(activeProvider.optString("id"));
-                        goto(SCREEN_MODELS);
+                        navigate(SCREEN_MODELS);
                     });
                     body.addView(card, clp);
                     text(card, (selected ? "\u2713 " : "") + m, 15, selected ? C_ACCENT : C_TEXT, selected);
@@ -602,7 +605,7 @@ public final class NeXaApp extends Activity {
                         providers.save(fresh.optString("name", ""), fresh.optString("baseUrl", ""), fresh.optString("apiKey", ""), models);
                         activeProvider = providers.find(p.optString("id"));
                     }
-                    goto(SCREEN_MODELS);
+                    navigate(SCREEN_MODELS);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> toast("Gagal memuat model: " + e.getMessage()));

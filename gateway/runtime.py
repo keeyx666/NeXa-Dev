@@ -1,4 +1,4 @@
-"""Owner-only NeXa Dev runtime. Importing this module does not start a service."""
+"""NeXa gateway composition. Public access is separate and disabled by default."""
 import os
 import re
 
@@ -10,30 +10,43 @@ from .xemarux import Xemarux
 
 
 class GatewayRuntime:
-    def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None):
+    def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None, public_enabled=False):
         self.owner_subject = owner_subject
         self.verifier = verifier
         self.provider = provider
         self.jobs = jobs
+        self.public_enabled = public_enabled
+        self.public_policy = None
+        if public_enabled and policy_models is None:
+            raise ValueError('Public access requires owner policy management')
+        if policy_models is not None:
+            from .public_policy import PublicPolicy
+            self.public_policy = PublicPolicy(jobs, policy_models)
         self.gateway = DevGateway(
-            jobs,
-            owner_subject=owner_subject,
-            authenticate=self._authenticate_owner,
-            active_models=provider.active_models,
-            public_allows=lambda subject, model: False,
+            jobs, owner_subject=owner_subject, authenticate=self._authenticate_owner,
+            active_models=provider.active_models, public_allows=self._public_allows,
             stream=provider.stream,
         )
         app = self.gateway
-        self.public_policy = None
-        if policy_models is not None:
-            from .public_policy import PublicPolicy, with_public_policy
-            self.public_policy = PublicPolicy(jobs, policy_models)
+        if self.public_policy is not None:
+            from .public_policy import with_public_policy
             app = with_public_policy(app, self.public_policy, authorize=self._authenticate_owner)
+        if public_enabled:
+            from .public_access import with_public_jobs
+            app = with_public_jobs(app, jobs=jobs, verifier=verifier, store=self.public_policy,
+                                   active_models=provider.active_models)
         self.application = with_health(app, jobs.path)
 
     def _authenticate_owner(self, token):
         subject = self.verifier.authenticate_owner(token)
         return subject if subject == self.owner_subject else None
+
+    def _public_allows(self, subject, model):
+        if not self.public_enabled or self.public_policy is None:
+            return False
+        from .public_access import permits
+        # Jobs.run_one calls this again after claiming, before provider.generate.
+        return permits(self.public_policy, subject, model)
 
     def run_one(self, *, lease_seconds=120):
         return self.gateway.run_one(self.provider.generate, lease_seconds=lease_seconds)
@@ -59,7 +72,7 @@ def _optional_int(environ, name, default, minimum, maximum):
 
 
 def create_runtime(environ=None):
-    """Build the HTTP and worker components from server-only configuration."""
+    """Build HTTP/worker components from private server-only configuration."""
     environ = os.environ if environ is None else environ
     owner = _required(environ, 'NEXA_OWNER_SUBJECT')
     if len(owner) > 256 or not owner.isprintable():
@@ -70,8 +83,11 @@ def create_runtime(environ=None):
     if not models:
         raise RuntimeError('NEXA_APPROVED_MODELS is required')
     flag = environ.get('NEXA_OWNER_POLICY', '0')
+    public = environ.get('NEXA_PUBLIC_API', '0')
     if flag not in ('0', '1'):
         raise RuntimeError('NEXA_OWNER_POLICY must be 0 or 1')
+    if public not in ('0', '1') or (public == '1' and flag != '1'):
+        raise RuntimeError('NEXA_PUBLIC_API requires 0/1 and enabled NEXA_OWNER_POLICY')
     provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
     database = _required(environ, 'NEXA_JOBS_DB')
     if not os.path.isabs(database):
@@ -79,9 +95,9 @@ def create_runtime(environ=None):
     max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
     return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,
                           jobs=Jobs(database, max_active=max_active),
-                          policy_models=models if flag == '1' else None)
+                          policy_models=models if flag == '1' else None,
+                          public_enabled=public == '1')
 
 
 def create_application():
-    """Factory for the host's WSGI server after configuration is injected."""
     return create_runtime().application

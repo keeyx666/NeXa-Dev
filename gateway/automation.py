@@ -211,6 +211,32 @@ class AutomationEngine:
                                   (name, limit)).fetchall()
         return [dict(row) for row in rows]
 
+    def run_due(self, handler):
+        """Claim and execute every due slot once. Returns the number of slots run.
+
+        `handler(name, action)` returns True on success. A failure is recorded
+        with a bounded retry; the slot is never executed twice.
+        """
+        if not callable(handler):
+            raise AutomationError('Handler must be callable')
+        ran = 0
+        for name in self.due():
+            slot = self.claim(name)
+            if slot is None:
+                continue
+            schedule = self.get(name)
+            if schedule is None:
+                continue
+            try:
+                ok = handler(name, schedule['action']) is True
+                error = None if ok else 'handler_failed'
+            except Exception as failure:
+                ok = False
+                error = type(failure).__name__
+            self.finish(name, slot, ok=ok, error=error)
+            ran += 1
+        return ran
+
     def prune(self, *, days=30):
         if type(days) is not int or not 1 <= days <= 3650:
             raise AutomationError('Invalid retention window')

@@ -97,6 +97,13 @@ class CostGuardian:
             return None
         return max(0, budget['limit_micros'] - self.spent_micros(subject, budget['period']))
 
+    def exhausted(self, subject):
+        """True when the subject has no remaining budget for any request."""
+        budget = self.budget(subject)
+        if budget is None:
+            return False
+        return self.spent_micros(subject, budget['period']) >= budget['limit_micros']
+
     def allows(self, subject, model, units):
         """True when this request fits the remaining budget. No provider call happens here."""
         if type(units) is not int or units < 0 or units > MAX_UNITS_PER_REQUEST:

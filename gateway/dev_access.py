@@ -42,7 +42,7 @@ def _read_chat(env):
     return data['model'], validate_messages(data['messages'])
 
 
-def _events(source, start):
+def _events(source, start, *, on_complete=None):
     """Start the HTTP response only after a valid first delta. Never fake completion."""
     started = False
     units = 0
@@ -63,6 +63,11 @@ def _events(source, start):
             yield b'data: ' + json.dumps(payload, separators=(',', ':')).encode('ascii') + b'\n\n'
         if not started:
             raise ProviderUnavailable
+        if on_complete is not None:
+            try:
+                on_complete(units)
+            except Exception:
+                pass
         yield b'data: [DONE]\n\n'
     except Exception as error:
         if not started:
@@ -77,7 +82,7 @@ def _events(source, start):
 class DevGateway:
     """Owner has no NeXa usage quota. Public jobs retain their existing policy."""
     def __init__(self, jobs, *, owner_subject, authenticate, active_models, public_allows, stream,
-                 model_active=None, rate_limiter=None):
+                 model_active=None, rate_limiter=None, cost=None, knowledge=None):
         if not _valid_subject(owner_subject) or not all(map(callable, (authenticate, active_models, public_allows, stream))):
             raise ValueError('Verified owner and server callbacks required')
         if model_active is not None and not callable(model_active):
@@ -92,6 +97,8 @@ class DevGateway:
         self.stream = stream
         self.jobs = jobs
         self.rate_limiter = rate_limiter
+        self.cost = cost
+        self.knowledge = knowledge
         self.jobs_app = make_app(jobs, authenticate=authenticate, allows=self.allows)
 
     def catalog(self):
@@ -160,6 +167,19 @@ class DevGateway:
             return _reply(start, 503, {'error': 'catalog_unavailable'})
         if not allowed:
             return _reply(start, 403, {'error': 'model_not_allowed'})
+        if self.cost is not None:
+            try:
+                if self.cost.exhausted(subject):
+                    return _reply(start, 429, {'error': 'budget_exceeded'})
+            except Exception:
+                return _reply(start, 503, {'error': 'cost_unavailable'})
+        if self.knowledge is not None:
+            try:
+                context = self.knowledge.context(subject, messages[-1]['content'])
+            except Exception:
+                context = ''
+            if context:
+                messages = [{'role': 'user', 'content': context}] + messages
         try:
             source = self.stream(model, messages)
             if isinstance(source, (str, bytes)):
@@ -168,4 +188,8 @@ class DevGateway:
             return _reply(start, 429, {'error': 'provider_rate_limited'})
         except Exception:
             return _reply(start, 503, {'error': 'provider_unavailable'})
-        return _events(source, start)
+        on_complete = None
+        if self.cost is not None:
+            def on_complete(units, _subject=subject, _model=model):
+                self.cost.record(_subject, _model, units)
+        return _events(source, start, on_complete=on_complete)

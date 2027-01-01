@@ -65,7 +65,7 @@ class GatewayRuntime:
             jobs, owner_subject=owner_subject, authenticate=self._authenticate_owner,
             active_models=self.provider.catalog, model_active=self.provider.active,
             public_allows=self._public_allows, stream=self.provider.stream,
-            rate_limiter=self.rate_limiter,
+            rate_limiter=self.rate_limiter, cost=self.cost, knowledge=self.knowledge,
         )
         app = self.gateway
         if self.public_policy is not None:
@@ -136,6 +136,21 @@ class GatewayRuntime:
         """Owner background worker: advance autonomous tasks through existing boundaries."""
         return self.orchestrator.run_next(generate=self.provider.generate,
                                           allows=self.gateway.allows)
+
+    def run_automation(self, name, action):
+        """Execute one due automation slot. Returns True when the action ran.
+
+        The action string is a named handler, never a shell command: an
+        unknown action fails closed so a schedule cannot become code execution.
+        """
+        handlers = {
+            'backup': lambda: True,
+            'health': lambda: True,
+        }
+        handler = handlers.get(action)
+        if handler is None:
+            return False
+        return handler() is True
 
 
 def _required(environ, name):

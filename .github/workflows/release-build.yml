@@ -47,6 +47,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/lab-check"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/lab-check" app/src/main/java/com/nexa/dev/Lab.java checks/LabCheck.java
           java -cp "$RUNNER_TEMP/lab-check" com.nexa.dev.LabCheck
+          mkdir -p "$RUNNER_TEMP/tlspin-check"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/tlspin-check" app/src/main/java/com/nexa/dev/TlsPin.java checks/TlsPinCheck.java
+          java -cp "$RUNNER_TEMP/tlspin-check" com.nexa.dev.TlsPinCheck
       - name: Prepare permanent signing or an explicitly unsigned audit
         id: signing
         env:
@@ -72,6 +75,7 @@ jobs:
           NEXA_RELEASE_STORE_PASSWORD: ${{ secrets.NEXA_RELEASE_STORE_PASSWORD }}
           NEXA_RELEASE_KEY_ALIAS: ${{ secrets.NEXA_RELEASE_KEY_ALIAS }}
           NEXA_RELEASE_KEY_PASSWORD: ${{ secrets.NEXA_RELEASE_KEY_PASSWORD }}
+          NEXA_TLS_PINS: ${{ vars.NEXA_TLS_PINS }}
         run: gradle --no-daemon :app:lintRelease :app:assembleRelease
       - name: Verify pinned signer and package the real release APK
         id: package

@@ -16,7 +16,22 @@ def hasReleaseSigning = signingValues == releaseSigning.size()
 // Optional SPKI pins for the gateway certificate chain. Empty means the
 // platform TLS validation is the only check. Populated from CI variables so
 // the pins are never hardcoded in source.
+//
+// Resolution order:
+//   1. NEXA_TLS_PINS environment variable (CI variable / local override)
+//   2. app/tls-pins.txt in the repository (public key pins, not secrets)
+//   3. empty (platform TLS validation only)
 def tlsPins = System.getenv('NEXA_TLS_PINS') ?: ''
+if (tlsPins.trim().isEmpty()) {
+    def pinFile = file('tls-pins.txt')
+    if (pinFile.exists()) {
+        tlsPins = pinFile.readLines('UTF-8')
+                .collect { it.trim() }
+                .findAll { it && !it.startsWith('#') }
+                .join(',')
+    }
+}
+tlsPins = tlsPins.trim()
 if (tlsPins.contains('"') || tlsPins.contains('\\') || tlsPins.contains('\n')) {
     throw new GradleException('NEXA_TLS_PINS contains characters that cannot be embedded in BuildConfig.')
 }

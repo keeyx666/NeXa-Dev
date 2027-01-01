@@ -1,0 +1,2 @@
+# SPKI public key pins for the NeXa gateway certificate chain.
+# Populated from CI variables; never hardcode secrets here.

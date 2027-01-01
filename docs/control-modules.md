@@ -79,7 +79,11 @@ dibuat. Ini menjaga perilaku gateway yang sudah ada tetap sama.
 
 ## Batas yang belum selesai
 
-- Route kontrol baru punya UI Android untuk baca; mutasi masih lewat HTTP owner.
-- Automation belum punya worker yang mengeksekusi aksi; baru ledger dan klaim slot.
-- Knowledge retrieval belum dihubungkan ke pipeline chat.
-- Cost Guardian belum dihubungkan ke `DevGateway` untuk penolakan otomatis.
+- Automation hanya mengeksekusi handler bernama (`backup`, `health`); aksi lain
+  gagal tertutup dan tidak pernah menjadi eksekusi kode.
+- Knowledge retrieval memakai workspace = subject owner; belum ada pemilihan
+  workspace per percakapan.
+- Cost Guardian memblokir saat anggaran habis, tetapi belum memotong di tengah
+  stream yang sudah berjalan.
+- UI Android sudah mencakup baca dan mutasi untuk izin, biaya, otomasi dan flag;
+  pengetahuan masih baca saja.

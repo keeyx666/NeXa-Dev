@@ -355,13 +355,16 @@ class Orchestrator:
                 if task['status'] not in ('running',):
                     break
                 phase = PHASES[min(task['current_phase'], len(PHASES) - 1)]
-                if _sensitive(row['goal']) or _sensitive(task['goal']):
-                    if not task['approval_granted'] or task['approval_action'] is None:
+                required = (_approval_action(row['goal'] + ' ' + task['goal'])
+                            if _sensitive(row['goal']) or _sensitive(task['goal']) else None)
+                if required is not None:
+                    # Approval is bound to one exact action and consumed by the
+                    # step that used it: a later sensitive step needs its own.
+                    if task['approval_granted'] != 1 or task['approval_action'] != required:
                         with self.jobs.transaction() as db:
                             db.execute("UPDATE nexa_tasks SET status='waiting_approval', approval_action=?, "
                                        'updated=? WHERE task_id=?',
-                                       (_approval_action(row['goal'] + ' ' + task['goal']),
-                                        self.clock(), task_id))
+                                       (required, self.clock(), task_id))
                             self._audit(db, task_id, phase, 'orchestrator', 'approval_required',
                                         json.dumps({'task': row['id']}, separators=(',', ':')))
                         return True
@@ -398,7 +401,8 @@ class Orchestrator:
                                 'output_sha256': sha256(output.encode('utf-8')).hexdigest(), 'units': units})
                 with self.jobs.transaction() as db:
                     db.execute('UPDATE nexa_tasks SET tokens_used=tokens_used+?, steps_used=steps_used+1, '
-                               'current_phase=?, step_results=?, updated=? WHERE task_id=?',
+                               'current_phase=?, step_results=?, approval_granted=0, '
+                               'approval_action=NULL, updated=? WHERE task_id=?',
                                (units, (task['current_phase'] + 1) % len(PHASES),
                                 json.dumps(results, separators=(',', ':')), self.clock(), task_id))
                     self._audit(db, task_id, phase, 'orchestrator', 'step_done',

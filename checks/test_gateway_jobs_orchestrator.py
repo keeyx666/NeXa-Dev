@@ -63,6 +63,24 @@ class OrchestratorTests(unittest.TestCase):
         self.assertTrue(self.orchestrator.run_next(generate=self.generate(), allows=lambda *_: True))
         self.assertEqual('succeeded', self.orchestrator.get(self.task_id)['status'])
 
+    def test_approval_is_consumed_by_one_step_and_bound_to_action(self):
+        self.orchestrator.create(
+            'owner-1', self.task_id, 'release housekeeping',
+            [{'id': 'task-0', 'agent': 'devops', 'goal': 'deploy to production', 'depends_on': []},
+             {'id': 'task-1', 'agent': 'devops', 'goal': 'delete old release', 'depends_on': ['task-0']}],
+            100000, allows=lambda *_: True)
+        self.orchestrator.run_next(generate=self.generate(), allows=lambda *_: True)
+        row = self.orchestrator.get(self.task_id)
+        self.assertEqual('waiting_approval', row['status'])
+        self.assertEqual('production', row['approval_action'])
+        self.orchestrator.approve('owner-1', self.task_id, 'production')
+        self.orchestrator.run_next(generate=self.generate(), allows=lambda *_: True)
+        row = self.orchestrator.get(self.task_id)
+        # The second sensitive step needs its own approval, not the first one.
+        self.assertEqual('waiting_approval', row['status'])
+        self.assertEqual('delete', row['approval_action'])
+        self.assertEqual(1, len(row['step_results']))
+
     def test_lifecycle_completes_steps_without_duplicates(self):
         self.create(['inspect code', 'write tests', 'summarize'])
         generator = self.generate()

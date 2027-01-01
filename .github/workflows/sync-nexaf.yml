@@ -1,7 +1,10 @@
 name: Sync NeXaF tree from NeXa-Dev-Final
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [NeXaF]
+    paths:
+      - '.nexaf-sync-trigger'
 
 permissions:
   contents: write
@@ -23,6 +26,7 @@ jobs:
           git archive origin/NeXa-Dev-Final | tar -x -C /tmp/src
           rsync -a --delete --exclude='.git' --exclude='.github' /tmp/src/ ./
           rsync -a /tmp/src/.github/ .github/
+          rm -f .nexaf-sync-trigger .github/workflows/sync-nexaf.yml
           grep -rl 'com\.nexa\.dev' --include='*.java' --include='*.kt' --include='*.xml' --include='*.gradle' --include='*.md' --include='*.yml' --include='*.py' --include='*.sh' --include='*.pro' . | xargs -r sed -i 's/com\.nexa\.dev/com.nexa.f/g'
           grep -rl 'com/nexa/dev' --include='*.py' --include='*.yml' --include='*.md' --include='*.java' . | xargs -r sed -i 's|com/nexa/dev|com/nexa/f|g'
           if [ -d app/src/main/java/com/nexa/dev ]; then mv app/src/main/java/com/nexa/dev app/src/main/java/com/nexa/f; fi

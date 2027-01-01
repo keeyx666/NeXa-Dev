@@ -63,6 +63,7 @@ final class OwnerPolicyClient {
                 try (OutputStream stream = request.getOutputStream()) { stream.write(encoded); }
             }
             int status = request.getResponseCode();
+            TlsPinning.verify(request);
             if (status != 200) throw new HttpFailure(status);
             String type = request.getContentType();
             if (type == null || !"application/json".equalsIgnoreCase(type.split(";", 2)[0].trim())) {

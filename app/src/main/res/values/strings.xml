@@ -15,6 +15,7 @@
     <string name="action_export">Ekspor</string>
     <string name="action_quick_prompts">Prompt Cepat</string>
     <string name="action_owner_console">Owner Console</string>
+    <string name="action_owner_control">Owner Control Center</string>
     <string name="action_model_lab">Model Lab</string>
     <string name="action_save">Simpan</string>
     <string name="action_cancel">Batal</string>

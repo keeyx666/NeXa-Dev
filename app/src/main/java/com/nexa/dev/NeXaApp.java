@@ -258,6 +258,7 @@ public final class NeXaApp extends Activity {
         tools3.setOrientation(LinearLayout.HORIZONTAL);
         body.addView(tools3);
         button(tools3, getString(R.string.agent_title), false, () -> startActivity(new Intent(this, AgentEngineActivity.class)));
+        button(tools3, getString(R.string.action_owner_control), false, () -> startActivity(new Intent(this, OwnerControlActivity.class)));
 
         spacer(body, 14);
         text(body, getString(R.string.section_recent_conversations), 18, C_TEXT, true);

@@ -19,7 +19,8 @@ from .xemarux import Xemarux
 class GatewayRuntime:
     def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
                  public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False,
-                 local_provider=None, model_tiers=None, rate_limit_per_minute=0):
+                 local_provider=None, model_tiers=None, rate_limit_per_minute=0,
+                 control_modules=False):
         if provider is None and local_provider is None:
             raise ValueError('At least one provider is required')
         if public_enabled and (provider is None or policy_models is None):
@@ -44,6 +45,22 @@ class GatewayRuntime:
         if rate_limit_per_minute:
             self.rate_limiter = RateLimiter(rate_limit_per_minute, window=60.0)
         self.revocations = getattr(verifier, '_revocations', None)
+        self.permissions = None
+        self.knowledge = None
+        self.automation = None
+        self.cost = None
+        self.feature_flags = None
+        if control_modules:
+            from .automation import AutomationEngine
+            from .cost_guardian import CostGuardian
+            from .feature_flags import FeatureFlags
+            from .knowledge import KnowledgeBase
+            from .permissions import PermissionCenter
+            self.permissions = PermissionCenter(jobs)
+            self.knowledge = KnowledgeBase(jobs)
+            self.automation = AutomationEngine(jobs)
+            self.cost = CostGuardian(jobs)
+            self.feature_flags = FeatureFlags(jobs)
         self.gateway = DevGateway(
             jobs, owner_subject=owner_subject, authenticate=self._authenticate_owner,
             active_models=self.provider.catalog, model_active=self.provider.active,
@@ -68,6 +85,15 @@ class GatewayRuntime:
         if self.revocations is not None:
             app = with_session_revocation(app, authorize=self._authenticate_owner,
                                           revocations=self.revocations, verifier=verifier)
+        if self.permissions is not None:
+            from .owner_ops_api import with_owner_ops
+            app = with_owner_ops(app, authorize=self._authenticate_owner,
+                                 permissions=self.permissions, knowledge=self.knowledge,
+                                 automation=self.automation, cost=self.cost)
+        if self.feature_flags is not None:
+            from .feature_flags import with_feature_flags
+            app = with_feature_flags(app, self.feature_flags,
+                                     authorize=self._authenticate_owner)
         from .chat_jobs_api import _BEARER
         from .dev_access import _reply
 
@@ -185,6 +211,9 @@ def create_runtime(environ=None):
         raise RuntimeError('NEXA_MCP_READONLY must be 0 or 1')
     worker_max_age = _optional_int(environ, 'NEXA_WORKER_MAX_AGE', 180, 30, 600)
     rate_limit = _optional_int(environ, 'NEXA_RATE_LIMIT_PER_MINUTE', 0, 0, 100000)
+    control = environ.get('NEXA_CONTROL_MODULES', '0')
+    if control not in ('0', '1'):
+        raise RuntimeError('NEXA_CONTROL_MODULES must be 0 or 1')
     remote = environ.get('NEXA_REMOTE_PROVIDER', 'xemarux')
     if remote not in ('xemarux', 'off'):
         raise RuntimeError('NEXA_REMOTE_PROVIDER must be xemarux or off')
@@ -216,7 +245,8 @@ def create_runtime(environ=None):
                           public_enabled=public == '1', worker_required=worker == '1',
                           worker_max_age=worker_max_age, mcp_enabled=mcp == '1',
                           local_provider=local, model_tiers=tiers,
-                          rate_limit_per_minute=rate_limit)
+                          rate_limit_per_minute=rate_limit,
+                          control_modules=control == '1')
 
 
 def create_application():

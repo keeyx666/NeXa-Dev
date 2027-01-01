@@ -49,8 +49,7 @@ Chunk maksimal 1.200 karakter dengan overlap 120; dokumen maksimal 200.000 karak
 
 - `GET /v1/owner/knowledge?workspace=ID` — daftar dokumen.
 - `POST /v1/owner/knowledge` — `{workspace, doc_id, title, text}`.
-- `DELETE /v1/owner/knowledge` — `{doc_id, workspace}`; dokumen workspace lain tidak ikut terhapus.
-- `POST /v1/owner/knowledge/reindex` — `{doc_id}`.
+- `DELETE /v1/owner/knowledge` — `{doc_id}`.
 
 Pencarian dibatasi satu workspace sehingga dokumen tidak bocor lintas scope.
 Setiap hit membawa sitasi `doc_id#chunk_index`. Blok konteks menandai isi
@@ -64,33 +63,10 @@ dua kali. Kegagalan di-retry maksimal 5 kali lalu ditandai `failed`.
 
 - `GET /v1/owner/automation` — daftar jadwal.
 - `POST /v1/owner/automation` — `{name, action, interval_seconds}`.
-- `DELETE /v1/owner/automation` — `{name}`.
-- `POST /v1/owner/automation/pause|resume|cancel` — `{name}`.
-- `GET /v1/owner/automation/runs?name=ID` — riwayat eksekusi.
 - `GET /v1/owner/automation/audit?before=N`.
 
 Jadwal tidak memberi izin: tugas yang dihasilkan tetap melewati batas izin dan
 kebijakan yang sudah ada.
-
-## 6. Autonomous Task Ledger — `gateway/orchestrator.py` + `gateway/orchestrator_api.py`
-
-Batch 16: rencana tugas otonom dengan siklus Plan → Inspect → Execute → Test →
-Verify → Report, ledger SQLite, audit, approval owner, dan resume.
-
-- `GET /v1/owner/tasks` — daftar tugas terbaru (tanpa isi rencana).
-- `POST /v1/owner/tasks` — `{task_id, goal, plan, budget}`; idempoten per UUID.
-- `GET /v1/owner/tasks/{id}` — detail tugas.
-- `POST /v1/owner/tasks/{id}/approve` — `{action}`; hanya untuk tugas yang
-  menunggu approval aksi sensitif.
-- `POST /v1/owner/tasks/{id}/pause`, `/resume` dan `/cancel`.
-- `GET /v1/owner/tasks/{id}/audit?before=N` — jejak audit per tugas.
-
-Langkah yang menyebut aksi sensitif (`deploy`, `merge`, `delete`, `dns`,
-`billing`, `credential`, `signing`, `production`) berhenti di
-`waiting_approval` sampai owner menyetujui aksi yang sama persis. Approval
-terikat pada aksi, bukan pada tugas secara umum, dan dikonsumsi oleh satu
-langkah: langkah sensitif berikutnya butuh approval sendiri. Route ini selalu
-terpasang (owner-only) dan tidak bergantung pada `NEXA_CONTROL_MODULES`.
 
 ## Aktivasi
 
@@ -103,15 +79,7 @@ dibuat. Ini menjaga perilaku gateway yang sudah ada tetap sama.
 
 ## Batas yang belum selesai
 
-- Automation hanya mengeksekusi handler bernama (`backup`, `health`); aksi lain
-  gagal tertutup dan tidak pernah menjadi eksekusi kode.
-- Knowledge retrieval memakai workspace = subject owner; belum ada pemilihan
-  workspace per percakapan.
-- Cost Guardian memblokir saat anggaran habis, tetapi belum memotong di tengah
-  stream yang sudah berjalan.
-- UI Android sudah mencakup baca dan mutasi untuk izin, biaya, otomasi, flag,
-  pengetahuan (baca, cari, hapus ber-scope workspace, reindex) dan tugas otonom.
-- Penghapusan dokumen pengetahuan kini wajib menyebut `workspace`, sehingga
-  dokumen milik workspace lain tidak ikut terhapus.
-- Approval tugas otonom memeriksa goal tugas dan goal langkah; sebelumnya hanya
-  goal langkah, sehingga tugas dengan goal sensitif bisa lolos tanpa approval.
+- Route kontrol baru punya UI Android untuk baca; mutasi masih lewat HTTP owner.
+- Automation belum punya worker yang mengeksekusi aksi; baru ledger dan klaim slot.
+- Knowledge retrieval belum dihubungkan ke pipeline chat.
+- Cost Guardian belum dihubungkan ke `DevGateway` untuk penolakan otomatis.

@@ -1,0 +1,376 @@
+package com.nexa.dev;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Owner Control Center: permissions, knowledge, automation, cost and flags.
+ *
+ * The screen is a control surface, not a chat. Every action is an explicit
+ * owner operation against a fixed gateway route; the bearer is entered per
+ * session and never stored. Nothing here grants itself access: the server
+ * decides, and a denied request leaves the local state unchanged.
+ */
+public final class OwnerControlActivity extends Activity {
+
+    private static final int BG = 0xff101317, SURFACE = 0xff191f26, LINE = 0xff34424a;
+    private static final int TEXT = 0xfff3f6f7, MUTED = 0xffb1bcc6, MINT = 0xff79e5c2, WARN = 0xffffbc93;
+
+    private static final String[] PAGES = {
+            "Izin", "Pengetahuan", "Otomasi", "Biaya", "Flag"};
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor(r -> new Thread(r, "nexa-owner-control"));
+    private OwnerControlClient client;
+    private String bearer = "";
+    private int page;
+    private String notice = "";
+    private LinearLayout body;
+
+    @Override protected void attachBaseContext(android.content.Context base) {
+        android.content.res.Configuration config = AppLocale.resolveConfiguration(
+                base, base.getResources().getConfiguration());
+        super.attachBaseContext(base.createConfigurationContext(config));
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (state != null) {
+            page = Math.max(0, Math.min(PAGES.length - 1, state.getInt("page", 0)));
+            notice = state.getString("notice", "");
+        }
+        client = new OwnerControlClient();
+        render();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("page", page);
+        state.putString("notice", notice);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override protected void onDestroy() {
+        if (client != null) client.close();
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private LinearLayout layout(boolean row) {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(row ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        return v;
+    }
+
+    private GradientDrawable shape(int color, int radius, int stroke) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        if (stroke > 0) d.setStroke(dp(stroke), LINE);
+        return d;
+    }
+
+    private TextView text(LinearLayout parent, String value, int size, int color) {
+        TextView v = new TextView(this);
+        v.setText(value);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        v.setLineSpacing(dp(2), 1f);
+        v.setPadding(0, dp(4), 0, dp(4));
+        parent.addView(v, new LinearLayout.LayoutParams(-1, -2));
+        return v;
+    }
+
+    private TextView heading(LinearLayout parent, String value, int size) {
+        TextView v = text(parent, value, size, TEXT);
+        v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        if (android.os.Build.VERSION.SDK_INT >= 28) v.setAccessibilityHeading(true);
+        return v;
+    }
+
+    private Button button(LinearLayout parent, String value, boolean primary, Runnable action) {
+        Button b = new Button(this);
+        b.setAllCaps(false);
+        b.setText(value);
+        b.setTextSize(14);
+        b.setTextColor(primary ? BG : TEXT);
+        b.setMinHeight(dp(48));
+        b.setMinimumWidth(0);
+        b.setMinWidth(0);
+        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+        b.setBackground(shape(primary ? MINT : SURFACE, 12, primary ? 0 : LINE));
+        b.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(5), 0, dp(5));
+        parent.addView(b, lp);
+        return b;
+    }
+
+    private void render() {
+        LinearLayout root = layout(false);
+        root.setBackgroundColor(BG);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(insets.getSystemWindowInsetLeft() + dp(18), insets.getSystemWindowInsetTop() + dp(8),
+                    insets.getSystemWindowInsetRight() + dp(18), insets.getSystemWindowInsetBottom() + dp(8));
+            return insets;
+        });
+        heading(root, "NeXa Dev", 24);
+        text(root, "OWNER CONTROL CENTER", 13, MINT);
+        if (!notice.isEmpty()) {
+            TextView n = text(root, notice, 14, WARN);
+            n.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        }
+        LinearLayout actions = layout(true);
+        root.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        Button session = new Button(this);
+        session.setAllCaps(false);
+        session.setText(bearer.isEmpty() ? "Masukkan sesi owner" : "Ganti sesi owner");
+        session.setTextColor(TEXT);
+        session.setBackground(shape(SURFACE, 12, LINE));
+        session.setOnClickListener(v -> promptBearer());
+        actions.addView(session, new LinearLayout.LayoutParams(0, -2, 1));
+        Button back = new Button(this);
+        back.setAllCaps(false);
+        back.setText("Kembali");
+        back.setTextColor(TEXT);
+        back.setBackground(shape(SURFACE, 12, LINE));
+        back.setOnClickListener(v -> finish());
+        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(0, -2, 1);
+        backLp.setMargins(dp(8), 0, 0, 0);
+        actions.addView(back, backLp);
+
+        ScrollView scroll = new ScrollView(this);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        body = layout(false);
+        body.setPadding(0, dp(12), 0, dp(20));
+        scroll.addView(body);
+        heading(body, PAGES[page], 30);
+        text(body, page == 0 ? "Izin agent yang dibatasi scope dan waktu."
+                : page == 1 ? "Dokumen pengetahuan lokal per workspace."
+                : page == 2 ? "Jadwal otomatis dengan slot atomik."
+                : page == 3 ? "Anggaran biaya per subject."
+                : "Flag server dengan rollout dan kill switch.", 15, MUTED);
+        if (page == 0) permissions(); else if (page == 1) knowledge();
+        else if (page == 2) automation(); else if (page == 3) cost(); else flags();
+
+        LinearLayout nav = layout(true);
+        root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
+        for (int i = 0; i < PAGES.length; i++) {
+            final int target = i;
+            Button b = button(nav, PAGES[i], target == page, () -> { page = target; notice = ""; render(); });
+            b.setTextSize(11);
+            b.setPadding(dp(3), dp(4), dp(3), dp(4));
+            b.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        setContentView(root);
+        root.requestApplyInsets();
+    }
+
+    private void promptBearer() {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setHint("Token sesi owner (tidak disimpan)");
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setSaveEnabled(false);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
+        new AlertDialog.Builder(this).setTitle("Sesi owner")
+                .setMessage("Token hanya dipakai selama layar ini terbuka dan tidak ditulis ke penyimpanan.")
+                .setView(field).setNegativeButton("Batal", null)
+                .setPositiveButton("Pakai", (d, w) -> {
+                    String value = field.getText().toString().trim();
+                    if (!GatewayJobClient.validToken(value)) {
+                        notice = "Token sesi owner tidak valid.";
+                        render();
+                        return;
+                    }
+                    bearer = value;
+                    field.setText("");
+                    notice = "Sesi owner dipakai untuk layar ini.";
+                    render();
+                }).show();
+    }
+
+    private void call(String label, Runnable work) {
+        if (bearer.isEmpty()) {
+            notice = "Masukkan sesi owner lebih dahulu.";
+            render();
+            return;
+        }
+        notice = label;
+        render();
+        io.execute(() -> {
+            String message;
+            try {
+                work.run();
+                message = label + " selesai.";
+            } catch (Exception failure) {
+                Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+                if (cause instanceof OwnerControlClient.HttpFailure) {
+                    int status = ((OwnerControlClient.HttpFailure) cause).status;
+                    message = status == 401 || status == 403
+                            ? "Gateway menolak sesi owner."
+                            : status == 409 ? "Revisi berubah. Muat ulang lalu coba lagi."
+                            : "Gateway menolak permintaan (HTTP " + status + ").";
+                } else {
+                    message = "Permintaan belum selesai. Periksa koneksi dan sesi owner.";
+                }
+            }
+            final String result = message;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                notice = result;
+                render();
+            });
+        });
+    }
+
+    private void permissions() {
+        button(body, "Muat izin", true, () -> call("Memuat izin", () -> {
+            try {
+                JSONObject result = client.get("/permissions", bearer);
+                JSONArray grants = result.optJSONArray("grants");
+                final StringBuilder summary = new StringBuilder();
+                if (grants != null) {
+                    for (int i = 0; i < grants.length(); i++) {
+                        JSONObject g = grants.optJSONObject(i);
+                        if (g == null) continue;
+                        summary.append(g.optString("actor")).append(" · ")
+                                .append(g.optString("action")).append(" · ")
+                                .append(g.optString("scope"))
+                                .append(g.optBoolean("expired") ? " · kedaluwarsa" : "")
+                                .append('\n');
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary.length() == 0 ? "Belum ada izin." : summary.toString();
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Beri izin baca", false, () -> call("Memberi izin", () -> {
+            try {
+                client.post("/permissions", bearer, new JSONObject()
+                        .put("actor", "developer").put("action", "read")
+                        .put("scope", "repo:nexa-dev").put("ttl_seconds", 600));
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+    }
+
+    private void knowledge() {
+        button(body, "Muat dokumen", true, () -> call("Memuat dokumen", () -> {
+            try {
+                JSONObject result = client.get("/knowledge?workspace=ws-1", bearer);
+                JSONArray documents = result.optJSONArray("documents");
+                final StringBuilder summary = new StringBuilder();
+                if (documents != null) {
+                    for (int i = 0; i < documents.length(); i++) {
+                        JSONObject d = documents.optJSONObject(i);
+                        if (d == null) continue;
+                        summary.append(d.optString("title")).append(" · ")
+                                .append(d.optInt("units")).append(" unit\n");
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary.length() == 0 ? "Belum ada dokumen." : summary.toString();
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+    }
+
+    private void automation() {
+        button(body, "Muat jadwal", true, () -> call("Memuat jadwal", () -> {
+            try {
+                JSONObject result = client.get("/automation", bearer);
+                JSONArray schedules = result.optJSONArray("schedules");
+                final StringBuilder summary = new StringBuilder();
+                if (schedules != null) {
+                    for (int i = 0; i < schedules.length(); i++) {
+                        JSONObject s = schedules.optJSONObject(i);
+                        if (s == null) continue;
+                        summary.append(s.optString("name")).append(" · ")
+                                .append(s.optString("action")).append(" · ")
+                                .append(s.optString("status")).append('\n');
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary.length() == 0 ? "Belum ada jadwal." : summary.toString();
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+    }
+
+    private void cost() {
+        button(body, "Muat ringkasan biaya", true, () -> call("Memuat biaya", () -> {
+            try {
+                JSONObject result = client.get("/cost", bearer);
+                JSONArray subjects = result.optJSONArray("subjects");
+                final StringBuilder summary = new StringBuilder();
+                if (subjects != null) {
+                    for (int i = 0; i < subjects.length(); i++) {
+                        JSONObject s = subjects.optJSONObject(i);
+                        if (s == null) continue;
+                        summary.append(s.optString("subject")).append(" · ")
+                                .append(s.optInt("requests")).append(" permintaan · ")
+                                .append(s.optLong("cost_micros")).append(" micro\n");
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary.length() == 0 ? "Belum ada pemakaian." : summary.toString();
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+    }
+
+    private void flags() {
+        button(body, "Muat flag", true, () -> call("Memuat flag", () -> {
+            try {
+                JSONObject result = client.get("/feature-flags", bearer);
+                final String summary = "Revisi " + result.optLong("revision")
+                        + " · " + result.optJSONObject("flags").length() + " flag";
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary;
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+    }
+}

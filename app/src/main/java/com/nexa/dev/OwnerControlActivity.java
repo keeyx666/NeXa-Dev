@@ -435,6 +435,35 @@ public final class OwnerControlActivity extends Activity {
                 throw new RuntimeException(failure);
             }
         }));
+        EditText name = field(body, "Nama jadwal (mis. nightly)", "nightly", InputType.TYPE_CLASS_TEXT);
+        EditText action = field(body, "Aksi (backup / health)", "backup", InputType.TYPE_CLASS_TEXT);
+        EditText interval = field(body, "Interval detik (60-2592000)", "3600", InputType.TYPE_CLASS_NUMBER);
+        button(body, "Buat jadwal", false, () -> {
+            final String n = name.getText().toString().trim();
+            final String a = action.getText().toString().trim();
+            final String i = interval.getText().toString().trim();
+            if (n.isEmpty() || a.isEmpty() || i.isEmpty()) {
+                notice = "Nama, aksi dan interval wajib diisi.";
+                render();
+                return;
+            }
+            final int seconds;
+            try {
+                seconds = Integer.parseInt(i);
+            } catch (NumberFormatException failure) {
+                notice = "Interval harus angka detik.";
+                render();
+                return;
+            }
+            call("Membuat jadwal", () -> {
+                try {
+                    client.post("/automation", bearer, new JSONObject()
+                            .put("name", n).put("action", a).put("interval_seconds", seconds));
+                } catch (Exception failure) {
+                    throw new RuntimeException(failure);
+                }
+            });
+        });
     }
 
     private void cost() {
@@ -461,6 +490,35 @@ public final class OwnerControlActivity extends Activity {
                 throw new RuntimeException(failure);
             }
         }));
+        EditText subject = field(body, "Subject (mis. owner-1)", "owner-1", InputType.TYPE_CLASS_TEXT);
+        EditText period = field(body, "Periode (day / month)", "day", InputType.TYPE_CLASS_TEXT);
+        EditText limit = field(body, "Batas biaya (micro)", "1000000", InputType.TYPE_CLASS_NUMBER);
+        button(body, "Setel anggaran", false, () -> {
+            final String s = subject.getText().toString().trim();
+            final String p = period.getText().toString().trim();
+            final String l = limit.getText().toString().trim();
+            if (s.isEmpty() || p.isEmpty() || l.isEmpty()) {
+                notice = "Subject, periode dan batas wajib diisi.";
+                render();
+                return;
+            }
+            final long micros;
+            try {
+                micros = Long.parseLong(l);
+            } catch (NumberFormatException failure) {
+                notice = "Batas biaya harus angka.";
+                render();
+                return;
+            }
+            call("Menyetel anggaran", () -> {
+                try {
+                    client.put("/cost", bearer, new JSONObject()
+                            .put("subject", s).put("period", p).put("limit_micros", micros));
+                } catch (Exception failure) {
+                    throw new RuntimeException(failure);
+                }
+            });
+        });
     }
 
     private void flags() {
@@ -478,5 +536,57 @@ public final class OwnerControlActivity extends Activity {
                 throw new RuntimeException(failure);
             }
         }));
+        EditText name = field(body, "Nama flag (mis. chat_gateway)", "chat_gateway", InputType.TYPE_CLASS_TEXT);
+        EditText rollout = field(body, "Rollout 0-100", "100", InputType.TYPE_CLASS_NUMBER);
+        button(body, "Aktifkan flag", false, () -> {
+            final String n = name.getText().toString().trim();
+            final String r = rollout.getText().toString().trim();
+            if (n.isEmpty() || r.isEmpty()) {
+                notice = "Nama flag dan rollout wajib diisi.";
+                render();
+                return;
+            }
+            final int percent;
+            try {
+                percent = Integer.parseInt(r);
+            } catch (NumberFormatException failure) {
+                notice = "Rollout harus angka 0-100.";
+                render();
+                return;
+            }
+            call("Mengaktifkan flag", () -> {
+                try {
+                    JSONObject current = client.get("/feature-flags", bearer);
+                    long revision = current.optLong("revision");
+                    JSONObject flags = current.optJSONObject("flags");
+                    if (flags == null) flags = new JSONObject();
+                    flags.put(n, new JSONObject()
+                            .put("enabled", true).put("rollout", percent)
+                            .put("segments", new JSONArray()));
+                    client.put("/feature-flags", bearer, new JSONObject()
+                            .put("expected_revision", revision).put("flags", flags));
+                } catch (Exception failure) {
+                    throw new RuntimeException(failure);
+                }
+            });
+        });
+        button(body, "Kill switch", false, () -> {
+            final String n = name.getText().toString().trim();
+            if (n.isEmpty()) {
+                notice = "Nama flag wajib diisi.";
+                render();
+                return;
+            }
+            call("Mematikan flag", () -> {
+                try {
+                    JSONObject current = client.get("/feature-flags", bearer);
+                    client.post("/feature-flags/kill", bearer, new JSONObject()
+                            .put("expected_revision", current.optLong("revision"))
+                            .put("name", n));
+                } catch (Exception failure) {
+                    throw new RuntimeException(failure);
+                }
+            });
+        });
     }
 }

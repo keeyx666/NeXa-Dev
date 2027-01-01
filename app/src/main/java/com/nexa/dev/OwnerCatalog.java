@@ -126,6 +126,7 @@ final class OwnerCatalog {
                 connection.setRequestProperty("Authorization", "Bearer " + bearer);
                 long deadline = SystemClock.elapsedRealtime() + 20000;
                 int code = connection.getResponseCode();
+                TlsPinning.verify(connection);
                 if (code != 200) throw new HttpFailure(code);
                 String type = connection.getContentType();
                 if (type == null || !"application/json".equalsIgnoreCase(type.split(";", 2)[0].trim())) {

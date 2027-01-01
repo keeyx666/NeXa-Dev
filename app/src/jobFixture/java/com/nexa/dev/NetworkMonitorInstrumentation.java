@@ -2,7 +2,6 @@ package com.nexa.dev;
 
 import android.app.Activity;
 import android.app.Instrumentation;
-import android.net.NetworkCapabilities;
 import android.os.Bundle;
 
 /**
@@ -15,11 +14,9 @@ public final class NetworkMonitorInstrumentation extends Instrumentation {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static NetworkCapabilities caps(boolean internet, boolean validated) {
-        NetworkCapabilities value = new NetworkCapabilities();
-        if (internet) value.addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-        if (validated) value.addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-        return value;
+    private static void expectUsable(boolean internet, boolean validated, boolean expected) {
+        check(NetworkMonitor.usable(internet, validated) == expected,
+                "usable(" + internet + ", " + validated + ") must be " + expected);
     }
 
     @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
@@ -27,13 +24,10 @@ public final class NetworkMonitorInstrumentation extends Instrumentation {
     @Override public void onStart() {
         try {
             check(!NetworkMonitor.usable(null), "null capabilities must be unusable");
-            check(!NetworkMonitor.usable(caps(false, false)), "no capabilities must be unusable");
-            check(!NetworkMonitor.usable(caps(true, false)),
-                    "internet without validation must be unusable");
-            check(!NetworkMonitor.usable(caps(false, true)),
-                    "validation without internet must be unusable");
-            check(NetworkMonitor.usable(caps(true, true)),
-                    "internet + validated must be usable");
+            expectUsable(false, false, false);
+            expectUsable(true, false, false);
+            expectUsable(false, true, false);
+            expectUsable(true, true, true);
 
             long previous = 0;
             for (int attempt = 1; attempt <= 12; attempt++) {

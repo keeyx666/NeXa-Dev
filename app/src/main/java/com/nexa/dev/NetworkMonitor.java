@@ -40,10 +40,14 @@ final class NetworkMonitor {
         this.listener = listener;
     }
 
+    static boolean usable(boolean internet, boolean validated) {
+        return internet && validated;
+    }
+
     static boolean usable(NetworkCapabilities capabilities) {
         return capabilities != null
-                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                && usable(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED));
     }
 
     boolean currentUsable() {

@@ -10,6 +10,7 @@ Pemakaian:
     python3 scripts/tls_pin_setup.py
     python3 scripts/tls_pin_setup.py --host api.hainexa.com --port 443
     python3 scripts/tls_pin_setup.py --json
+    python3 scripts/tls_pin_setup.py --write
 
 Keluaran default: satu baris `NEXA_TLS_PINS=...` yang bisa langsung ditempel.
 """
@@ -77,6 +78,8 @@ def main():
     parser.add_argument('--port', type=int, default=443)
     parser.add_argument('--timeout', type=float, default=15.0)
     parser.add_argument('--json', action='store_true', help='keluaran JSON')
+    parser.add_argument('--write', action='store_true',
+                        help='tulis hasil ke app/tls-pins.txt (pin publik, bukan rahasia)')
     options = parser.parse_args()
 
     try:
@@ -105,6 +108,21 @@ def main():
         print(f'# {len(pins)} pin dari rantai {options.host}:{options.port}', file=sys.stderr)
         print('# Simpan sebagai GitHub Actions variable NEXA_TLS_PINS, lalu build ulang rilis.',
               file=sys.stderr)
+
+    if options.write:
+        from pathlib import Path
+        target = Path(__file__).resolve().parent.parent / 'app' / 'tls-pins.txt'
+        header = (
+            '# SPKI pin gateway NeXa Dev (Base64 SHA-256, dipisah koma).\n'
+            '#\n'
+            '# Kosong = validasi TLS platform saja (tanpa pin).\n'
+            '# Isi = fail-closed: rantai sertifikat wajib cocok dengan salah satu pin.\n'
+            '#\n'
+            '# File ini hanya berisi kunci publik sertifikat, bukan rahasia.\n'
+            '# Dibuat oleh scripts/tls_pin_setup.py --write\n'
+        )
+        target.write_text(header + ','.join(pins) + '\n', encoding='utf-8')
+        print(f'# Ditulis ke {target}', file=sys.stderr)
     return 0
 
 

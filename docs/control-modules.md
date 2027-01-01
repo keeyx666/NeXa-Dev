@@ -49,7 +49,8 @@ Chunk maksimal 1.200 karakter dengan overlap 120; dokumen maksimal 200.000 karak
 
 - `GET /v1/owner/knowledge?workspace=ID` — daftar dokumen.
 - `POST /v1/owner/knowledge` — `{workspace, doc_id, title, text}`.
-- `DELETE /v1/owner/knowledge` — `{doc_id}`.
+- `DELETE /v1/owner/knowledge` — `{doc_id, workspace}`; dokumen workspace lain tidak ikut terhapus.
+- `POST /v1/owner/knowledge/reindex` — `{doc_id}`.
 
 Pencarian dibatasi satu workspace sehingga dokumen tidak bocor lintas scope.
 Setiap hit membawa sitasi `doc_id#chunk_index`. Blok konteks menandai isi
@@ -63,6 +64,9 @@ dua kali. Kegagalan di-retry maksimal 5 kali lalu ditandai `failed`.
 
 - `GET /v1/owner/automation` — daftar jadwal.
 - `POST /v1/owner/automation` — `{name, action, interval_seconds}`.
+- `DELETE /v1/owner/automation` — `{name}`.
+- `POST /v1/owner/automation/pause|resume|cancel` — `{name}`.
+- `GET /v1/owner/automation/runs?name=ID` — riwayat eksekusi.
 - `GET /v1/owner/automation/audit?before=N`.
 
 Jadwal tidak memberi izin: tugas yang dihasilkan tetap melewati batas izin dan
@@ -78,7 +82,7 @@ Verify → Report, ledger SQLite, audit, approval owner, dan resume.
 - `GET /v1/owner/tasks/{id}` — detail tugas.
 - `POST /v1/owner/tasks/{id}/approve` — `{action}`; hanya untuk tugas yang
   menunggu approval aksi sensitif.
-- `POST /v1/owner/tasks/{id}/pause` dan `/cancel`.
+- `POST /v1/owner/tasks/{id}/pause`, `/resume` dan `/cancel`.
 - `GET /v1/owner/tasks/{id}/audit?before=N` — jejak audit per tugas.
 
 Langkah yang menyebut aksi sensitif (`deploy`, `merge`, `delete`, `dns`,

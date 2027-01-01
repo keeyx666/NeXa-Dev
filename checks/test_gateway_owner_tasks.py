@@ -142,6 +142,22 @@ class OwnerTaskRouteTests(unittest.TestCase):
         self.assertEqual('cancelled', cancelled['status'])
         self.assertFalse(self.runtime.run_orchestrator())
 
+    def test_resume_requeues_paused_task_only(self):
+        self.create()
+        self.runtime.run_orchestrator()
+        status, _ = _call(self.runtime.application, 'POST',
+                          '/v1/owner/tasks/' + self.task_id + '/resume', {}, token=self.owner)
+        self.assertEqual(409, status)
+        self.create(task_id=str(uuid4()))
+        paused_id = str(uuid4())
+        self.create(task_id=paused_id)
+        _call(self.runtime.application, 'POST', '/v1/owner/tasks/' + paused_id + '/pause',
+              {}, token=self.owner)
+        status, resumed = _call(self.runtime.application, 'POST',
+                                '/v1/owner/tasks/' + paused_id + '/resume', {}, token=self.owner)
+        self.assertEqual(200, status)
+        self.assertEqual('queued', resumed['status'])
+
     def test_task_routes_are_mounted_without_control_modules(self):
         runtime = GatewayRuntime(owner_subject='owner-1', verifier=self.verifier,
                                  provider=_Provider(), jobs=self.jobs)

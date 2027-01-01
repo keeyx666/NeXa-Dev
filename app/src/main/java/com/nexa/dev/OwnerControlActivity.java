@@ -442,6 +442,32 @@ public final class OwnerControlActivity extends Activity {
                 }
             });
         });
+        button(body, "Reindex dokumen", false, () -> {
+            EditText id = new EditText(this);
+            id.setSingleLine(true);
+            id.setHint("doc_id");
+            id.setInputType(InputType.TYPE_CLASS_TEXT);
+            id.setSaveEnabled(false);
+            new AlertDialog.Builder(this).setTitle("Reindex dokumen")
+                    .setMessage("Masukkan doc_id yang akan diindeks ulang.")
+                    .setView(id).setNegativeButton("Batal", null)
+                    .setPositiveButton("Reindex", (d, w) -> {
+                        final String docId = id.getText().toString().trim();
+                        if (docId.isEmpty()) {
+                            notice = "doc_id wajib diisi.";
+                            render();
+                            return;
+                        }
+                        call("Mengindeks ulang", () -> {
+                            try {
+                                client.post("/knowledge/reindex", bearer,
+                                        new JSONObject().put("doc_id", docId));
+                            } catch (Exception failure) {
+                                throw new RuntimeException(failure);
+                            }
+                        });
+                    }).show();
+        });
         button(body, "Hapus dokumen", false, () -> {
             EditText id = new EditText(this);
             id.setSingleLine(true);
@@ -524,6 +550,84 @@ public final class OwnerControlActivity extends Activity {
                 }
             });
         });
+        button(body, "Jeda jadwal", false, () -> call("Menjeda jadwal", () -> {
+            final String n = name.getText().toString().trim();
+            if (n.isEmpty()) {
+                notice = "Nama jadwal wajib diisi.";
+                render();
+                return;
+            }
+            try {
+                client.post("/automation/pause", bearer, new JSONObject().put("name", n));
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Lanjutkan jadwal", false, () -> call("Melanjutkan jadwal", () -> {
+            final String n = name.getText().toString().trim();
+            if (n.isEmpty()) {
+                notice = "Nama jadwal wajib diisi.";
+                render();
+                return;
+            }
+            try {
+                client.post("/automation/resume", bearer, new JSONObject().put("name", n));
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Batalkan jadwal", false, () -> call("Membatalkan jadwal", () -> {
+            final String n = name.getText().toString().trim();
+            if (n.isEmpty()) {
+                notice = "Nama jadwal wajib diisi.";
+                render();
+                return;
+            }
+            try {
+                client.post("/automation/cancel", bearer, new JSONObject().put("name", n));
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Hapus jadwal", false, () -> call("Menghapus jadwal", () -> {
+            final String n = name.getText().toString().trim();
+            if (n.isEmpty()) {
+                notice = "Nama jadwal wajib diisi.";
+                render();
+                return;
+            }
+            try {
+                client.delete("/automation", bearer, new JSONObject().put("name", n));
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Muat riwayat jadwal", false, () -> call("Memuat riwayat", () -> {
+            final String n = name.getText().toString().trim();
+            try {
+                JSONObject result = client.get("/automation/runs"
+                        + (n.isEmpty() ? "" : "?name=" + java.net.URLEncoder.encode(n, "UTF-8")),
+                        bearer);
+                JSONArray runs = result.optJSONArray("runs");
+                final StringBuilder summary = new StringBuilder();
+                if (runs != null) {
+                    for (int i = 0; i < runs.length(); i++) {
+                        JSONObject r = runs.optJSONObject(i);
+                        if (r == null) continue;
+                        summary.append(r.optString("name")).append(" · ")
+                                .append(r.optString("status")).append(" · ")
+                                .append(r.optInt("attempts")).append(" percobaan\n");
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary.length() == 0 ? "Belum ada riwayat." : summary.toString();
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
     }
 
     private void cost() {

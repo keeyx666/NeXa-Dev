@@ -51,9 +51,14 @@ def with_owner_ops(application, *, authorize, permissions=None, knowledge=None,
     if knowledge is not None:
         routes[ROOT + '/knowledge'] = 'GET, POST, DELETE'
         routes[ROOT + '/knowledge/search'] = 'GET'
+        routes[ROOT + '/knowledge/reindex'] = 'POST'
     if automation is not None:
-        routes[ROOT + '/automation'] = 'GET, POST'
+        routes[ROOT + '/automation'] = 'GET, POST, DELETE'
         routes[ROOT + '/automation/audit'] = 'GET'
+        routes[ROOT + '/automation/runs'] = 'GET'
+        routes[ROOT + '/automation/pause'] = 'POST'
+        routes[ROOT + '/automation/resume'] = 'POST'
+        routes[ROOT + '/automation/cancel'] = 'POST'
     if cost is not None:
         routes[ROOT + '/cost'] = 'GET, PUT'
 
@@ -107,14 +112,35 @@ def with_owner_ops(application, *, authorize, permissions=None, knowledge=None,
             if not isinstance(body, dict) or set(body) != {'doc_id', 'workspace'}:
                 raise ValueError('Invalid payload')
             return 200, knowledge.delete(body['doc_id'], workspace=body['workspace']), []
+        if path == ROOT + '/knowledge/reindex':
+            body = _read(env)
+            if not isinstance(body, dict) or set(body) != {'doc_id'}:
+                raise ValueError('Invalid payload')
+            return 200, knowledge.reindex(body['doc_id']), []
         if path == ROOT + '/automation':
             if method == 'GET':
                 return 200, {'schedules': automation.schedules()}, []
             body = _read(env)
+            if method == 'DELETE':
+                if not isinstance(body, dict) or set(body) != {'name'}:
+                    raise ValueError('Invalid payload')
+                return 200, automation.delete(body['name']), []
             if not isinstance(body, dict) or set(body) != {'name', 'action', 'interval_seconds'}:
                 raise ValueError('Invalid payload')
             return 200, automation.create(body['name'], body['action'],
                                           body['interval_seconds']), []
+        if path == ROOT + '/automation/runs':
+            name = re.fullmatch(r'name=([a-z][a-z0-9_.-]{0,63})', query) if query else None
+            if query and not name:
+                raise ValueError('Invalid schedule name')
+            return 200, {'runs': automation.runs(name[1] if name else None)}, []
+        if path in (ROOT + '/automation/pause', ROOT + '/automation/resume',
+                    ROOT + '/automation/cancel'):
+            body = _read(env)
+            if not isinstance(body, dict) or set(body) != {'name'}:
+                raise ValueError('Invalid payload')
+            action = path.rsplit('/', 1)[1]
+            return 200, getattr(automation, action)(body['name']), []
         if path == ROOT + '/automation/audit':
             cursor = re.fullmatch(r'before=([0-9]{1,15})', query) if query else None
             if query and not cursor:

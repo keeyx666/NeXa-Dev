@@ -125,6 +125,49 @@ class OwnerOpsRuntimeTests(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual(1, len(payload['schedules']))
 
+    def test_automation_lifecycle_routes(self):
+        status, created = _call(self.runtime.application, 'POST', '/v1/owner/automation',
+                                {'name': 'nightly', 'action': 'backup',
+                                 'interval_seconds': 3600}, token=self.owner)
+        self.assertEqual(200, status)
+        status, paused = _call(self.runtime.application, 'POST', '/v1/owner/automation/pause',
+                               {'name': 'nightly'}, token=self.owner)
+        self.assertEqual(200, status)
+        self.assertEqual('paused', paused['status'])
+        status, resumed = _call(self.runtime.application, 'POST', '/v1/owner/automation/resume',
+                                {'name': 'nightly'}, token=self.owner)
+        self.assertEqual(200, status)
+        self.assertEqual('active', resumed['status'])
+        status, cancelled = _call(self.runtime.application, 'POST', '/v1/owner/automation/cancel',
+                                  {'name': 'nightly'}, token=self.owner)
+        self.assertEqual(200, status)
+        self.assertEqual('cancelled', cancelled['status'])
+        status, runs = _call(self.runtime.application, 'GET', '/v1/owner/automation/runs',
+                             token=self.owner, query='name=nightly')
+        self.assertEqual(200, status)
+        self.assertEqual([], runs['runs'])
+        status, deleted = _call(self.runtime.application, 'DELETE', '/v1/owner/automation',
+                                {'name': 'nightly'}, token=self.owner)
+        self.assertEqual(200, status)
+        self.assertEqual(1, deleted['removed'])
+
+    def test_automation_lifecycle_requires_owner_session(self):
+        status, _ = _call(self.runtime.application, 'POST', '/v1/owner/automation/pause',
+                          {'name': 'nightly'})
+        self.assertEqual(401, status)
+
+    def test_knowledge_reindex_route(self):
+        _call(self.runtime.application, 'POST', '/v1/owner/knowledge',
+              {'workspace': 'ws-1', 'doc_id': 'doc-1', 'title': 'Catatan',
+               'text': 'alpha beta'}, token=self.owner)
+        status, payload = _call(self.runtime.application, 'POST', '/v1/owner/knowledge/reindex',
+                                {'doc_id': 'doc-1'}, token=self.owner)
+        self.assertEqual(200, status)
+        self.assertEqual(1, payload['chunks'])
+        status, _ = _call(self.runtime.application, 'POST', '/v1/owner/knowledge/reindex',
+                          {'doc_id': 'missing'}, token=self.owner)
+        self.assertEqual(400, status)
+
     def test_cost_budget_roundtrip(self):
         status, payload = _call(self.runtime.application, 'PUT', '/v1/owner/cost',
                                 {'subject': 'owner-1', 'period': 'day',

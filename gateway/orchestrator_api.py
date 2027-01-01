@@ -23,7 +23,7 @@ from .validation import strict_json
 
 ROOT = '/v1/owner/tasks'
 _ITEM = re.compile(r'/v1/owner/tasks/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})'
-                   r'(?:/(cancel|pause|approve|audit))?\Z')
+                   r'(?:/(cancel|pause|resume|approve|audit))?\Z')
 _MAX_BODY = 128 * 1024
 _PAGE = 50
 
@@ -101,6 +101,19 @@ def with_owner_tasks(application, *, authorize, orchestrator, owner_subject):
             if not isinstance(body, dict) or set(body) != {'action'}:
                 raise ValueError('Invalid payload')
             return 200, orchestrator.approve(actor, task_id, body['action']), []
+        if action == 'resume':
+            # Resume only re-queues a paused task; the worker still advances it
+            # through the existing provider and policy boundaries.
+            task = orchestrator.get(task_id)
+            if task is None or task['owner'] != actor:
+                return 404, {'error': 'not_found'}, []
+            if task['status'] != 'paused':
+                return 409, {'error': 'task_not_paused'}, []
+            with orchestrator.jobs.transaction() as db:
+                db.execute("UPDATE nexa_tasks SET status='queued', updated=? WHERE task_id=?",
+                           (orchestrator.clock(), task_id))
+                orchestrator._audit(db, task_id, 'report', actor, 'resume', '{}')
+            return 200, orchestrator.get(task_id), []
         if action == 'cancel':
             result = orchestrator.cancel(actor, task_id)
         else:

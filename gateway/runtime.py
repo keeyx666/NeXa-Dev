@@ -8,6 +8,7 @@ from .model_router import ModelRouter
 from .operations import with_health, with_metrics
 from .orchestrator import Orchestrator
 from .provider_router import LOCAL_PREFIX, LocalProvider, OwnerModels
+from .ratelimit import RateLimiter
 from .session import SessionVerifier
 from .worker_health import WorkerHeartbeat
 from .xemarux import Xemarux
@@ -16,7 +17,7 @@ from .xemarux import Xemarux
 class GatewayRuntime:
     def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
                  public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False,
-                 local_provider=None, model_tiers=None):
+                 local_provider=None, model_tiers=None, rate_limit_per_minute=0):
         if provider is None and local_provider is None:
             raise ValueError('At least one provider is required')
         if public_enabled and (provider is None or policy_models is None):
@@ -37,10 +38,14 @@ class GatewayRuntime:
         if policy_models is not None:
             from .public_policy import PublicPolicy
             self.public_policy = PublicPolicy(jobs, policy_models)
+        self.rate_limiter = None
+        if rate_limit_per_minute:
+            self.rate_limiter = RateLimiter(rate_limit_per_minute, window=60.0)
         self.gateway = DevGateway(
             jobs, owner_subject=owner_subject, authenticate=self._authenticate_owner,
             active_models=self.provider.catalog, model_active=self.provider.active,
             public_allows=self._public_allows, stream=self.provider.stream,
+            rate_limiter=self.rate_limiter,
         )
         app = self.gateway
         if self.public_policy is not None:
@@ -168,6 +173,7 @@ def create_runtime(environ=None):
     if mcp not in ('0', '1'):
         raise RuntimeError('NEXA_MCP_READONLY must be 0 or 1')
     worker_max_age = _optional_int(environ, 'NEXA_WORKER_MAX_AGE', 180, 30, 600)
+    rate_limit = _optional_int(environ, 'NEXA_RATE_LIMIT_PER_MINUTE', 0, 0, 100000)
     remote = environ.get('NEXA_REMOTE_PROVIDER', 'xemarux')
     if remote not in ('xemarux', 'off'):
         raise RuntimeError('NEXA_REMOTE_PROVIDER must be xemarux or off')
@@ -201,7 +207,8 @@ def create_runtime(environ=None):
                           policy_models=models if flag == '1' else None,
                           public_enabled=public == '1', worker_required=worker == '1',
                           worker_max_age=worker_max_age, mcp_enabled=mcp == '1',
-                          local_provider=local, model_tiers=tiers)
+                          local_provider=local, model_tiers=tiers,
+                          rate_limit_per_minute=rate_limit)
 
 
 def create_application():

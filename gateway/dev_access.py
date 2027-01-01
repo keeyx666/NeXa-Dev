@@ -15,10 +15,10 @@ class ProviderRateLimited(Exception):
     """The upstream provider refused this request; do not retry automatically."""
 
 
-def _reply(start, status, payload):
+def _reply(start, status, payload, extra=()):
     body = json.dumps(payload, separators=(',', ':')).encode('ascii')
     headers = [('Content-Type', 'application/json; charset=utf-8'), ('Cache-Control', 'no-store'),
-               ('Content-Length', str(len(body)))]
+               ('Content-Length', str(len(body))), *extra]
     if status == 401:
         headers.append(('WWW-Authenticate', 'Bearer'))
     start(f'{status} {HTTPStatus(status).phrase}', headers)
@@ -77,11 +77,13 @@ def _events(source, start):
 class DevGateway:
     """Owner has no NeXa usage quota. Public jobs retain their existing policy."""
     def __init__(self, jobs, *, owner_subject, authenticate, active_models, public_allows, stream,
-                 model_active=None):
+                 model_active=None, rate_limiter=None):
         if not _valid_subject(owner_subject) or not all(map(callable, (authenticate, active_models, public_allows, stream))):
             raise ValueError('Verified owner and server callbacks required')
         if model_active is not None and not callable(model_active):
             raise ValueError('Expected a model availability callback')
+        if rate_limiter is not None and not callable(getattr(rate_limiter, 'check', None)):
+            raise ValueError('Expected a rate limiter with check(subject)')
         self.owner = owner_subject
         self.authenticate = authenticate
         self.active_models = active_models
@@ -89,6 +91,7 @@ class DevGateway:
         self.public_allows = public_allows
         self.stream = stream
         self.jobs = jobs
+        self.rate_limiter = rate_limiter
         self.jobs_app = make_app(jobs, authenticate=authenticate, allows=self.allows)
 
     def catalog(self):
@@ -106,6 +109,15 @@ class DevGateway:
         if self.model_active is not None:
             return self.model_active(model) is True
         return model in self.catalog()
+
+    def _limited(self, subject):
+        """Return a Retry-After header list when the subject is over budget."""
+        if self.rate_limiter is None:
+            return None
+        allowed, retry_after = self.rate_limiter.check(subject)
+        if allowed:
+            return None
+        return [('Retry-After', str(max(1, int(retry_after + 0.999))))]
 
     def run_one(self, generate, *, lease_seconds=120):
         return self.jobs.run_one(generate, allows=self.allows, lease_seconds=lease_seconds)
@@ -125,6 +137,9 @@ class DevGateway:
             return _reply(start, 403, {'error': 'owner_required'})
         if env.get('REQUEST_METHOD') != ('GET' if path == '/v1/models' else 'POST'):
             return _reply(start, 405, {'error': 'method_not_allowed'})
+        limited = self._limited(subject)
+        if limited is not None:
+            return _reply(start, 429, {'error': 'rate_limited'}, limited)
         if path == '/v1/models':
             try:
                 models = sorted(self.catalog())

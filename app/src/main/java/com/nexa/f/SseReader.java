@@ -9,9 +9,19 @@ import org.json.JSONObject;
 final class SseReader {
     private SseReader() {}
     static void read(BufferedReader reader, GatewayClient.Listener listener, BooleanSupplier cancelled) throws Exception {
+        read(reader, listener, cancelled, 0, new int[]{0});
+    }
+
+    /**
+     * Same reader with an explicit character budget already consumed. A caller
+     * that reconnects passes the last known length so a resumed stream can
+     * never grow past the storage limit or duplicate earlier text.
+     */
+    static void read(BufferedReader reader, GatewayClient.Listener listener, BooleanSupplier cancelled,
+                     int startChars, int[] consumed) throws Exception {
         String line;
         StringBuilder data=new StringBuilder();
-        int chars=0;
+        int chars=startChars;
         while((line=reader.readLine())!=null){
             if(cancelled.getAsBoolean()) throw new IOException("Stream dibatalkan");
             if(line.startsWith("data:")) {
@@ -31,6 +41,7 @@ final class SseReader {
                 String text=delta.optString("content","");chars+=text.length();
                 if(chars>ChatState.MAX_TEXT)throw new IOException("Respons melebihi batas penyimpanan");
                 if(!text.isEmpty())listener.delta(text);
+                if(consumed.length>0)consumed[0]=chars;
             }
         }
         throw new IOException("Stream terputus sebelum selesai.");

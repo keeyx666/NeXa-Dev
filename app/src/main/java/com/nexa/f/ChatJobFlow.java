@@ -56,7 +56,7 @@ final class ChatJobFlow {
                             return pending("Job masih berjalan. Gunakan Cek status untuk mengambil hasilnya.");
                         }
                         Thread.sleep(2200);
-                        row = fetch.send();
+                        row = pollWithRetry(fetch, 3);
                         break;
                     default: throw new JSONException("Unknown job status");
                 }
@@ -79,6 +79,33 @@ final class ChatJobFlow {
             return pending(submitting ? "Konfirmasi kirim belum diterima. Gunakan Cek status, bukan kirim ulang."
                     : "Status belum bisa diambil. ID job tetap tersimpan.");
         }
+    }
+
+    /**
+     * Bounded retry for a read-only poll. A submit is never retried: only a
+     * confirmed GET can be repeated, and even then with a bounded attempt count
+     * and capped backoff so a flapping network cannot spin the battery.
+     */
+    static JSONObject pollWithRetry(Request fetch, int maxAttempts) throws IOException, JSONException {
+        int attempts = Math.max(1, Math.min(maxAttempts, 5));
+        IOException last = null;
+        for (int attempt = 1; attempt <= attempts; attempt++) {
+            try {
+                return fetch.send();
+            } catch (GatewayJobClient.JobHttpException failure) {
+                throw failure;
+            } catch (IOException failure) {
+                last = failure;
+                if (attempt == attempts) break;
+                try {
+                    Thread.sleep(NetworkMonitor.reconnectDelay(attempt));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw failure;
+                }
+            }
+        }
+        throw last;
     }
 
     private static String failureText(String error) {

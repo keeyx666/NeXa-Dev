@@ -34,6 +34,8 @@ public final class ChatActivity extends Activity {
     private long activeReply;
     private String draft = "", streamText = "";
     private boolean diskBusy, visible, redraw;
+    private NetworkMonitor network;
+    private boolean networkReady;
 
     private interface DiskWork<T> { T run() throws JSONException; }
 
@@ -48,6 +50,7 @@ public final class ChatActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         prefs = getSharedPreferences("nexa_chat", MODE_PRIVATE);
         archive = new ChatArchive(this);
+        network = new NetworkMonitor(this, this::onConnectivity);
         reload();
     }
 
@@ -102,8 +105,12 @@ public final class ChatActivity extends Activity {
         pane = new ChatPane(this);
         pane.title("NeXa Dev", 24);
         boolean online = online(), busy = diskBusy || operation != null;
-        pane.text(pane.root, !online ? "Offline · Hanya di perangkat"
-                : gateway.durable ? "Gateway · Job tersimpan" : "Gateway · Streaming", 13, ChatPane.MINT);
+        String mode = !online ? "Offline · Hanya di perangkat"
+                : gateway.durable ? "Gateway · Job tersimpan" : "Gateway · Streaming";
+        if (online && network != null && !network.currentUsable()) {
+            mode += " · Jaringan belum tervalidasi";
+        }
+        pane.text(pane.root, mode, 13, ChatPane.MINT);
         LinearLayout nav = pane.row(pane.root);
         pane.button(nav, "Sesi chat", false, view != null && !busy, () -> chooseSession(0));
         pane.button(nav, "Gateway", false, view != null && gateway != null && !busy, this::configure);
@@ -372,11 +379,42 @@ public final class ChatActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         visible = true;
+        if (network != null) network.start();
         if (redraw) { redraw = false; render("Pengecekan dijeda. Job tidak dibatalkan."); }
+        resumePending();
+    }
+
+    /**
+     * Reconnect after a real usability change, debounced so a flapping link
+     * cannot restart the same request repeatedly. Nothing is resubmitted: a
+     * durable job is only polled again, and a streaming reply is left
+     * interrupted until the user asks for a new message.
+     */
+    private void onConnectivity(boolean usable) {
+        networkReady = usable;
+        if (!usable) {
+            if (operation == null && view != null && view.pending != null) {
+                render("Jaringan tidak dapat digunakan. Job tetap tersimpan di server.");
+            }
+            return;
+        }
+        if (network == null || !network.canReconnectNow()) return;
+        network.noteReconnect();
+        if (operation == null) resumePending();
+    }
+
+    /** After a cold start or a network recovery, resume tracking an existing job. */
+    private void resumePending() {
+        if (!visible || operation != null || diskBusy || view == null || view.pending == null) return;
+        if (!online()) return;
+        ChatArchive.Message pending = view.pending;
+        if (!GatewayJobClient.validId(pending.jobId)) return;
+        startJob(pending, null, false);
     }
 
     @Override protected void onStop() {
         visible = false;
+        if (network != null) network.stop();
         if (operation != null && operation.jobs != null) { detach(); redraw = true; }
         else saveDraft();
         super.onStop();

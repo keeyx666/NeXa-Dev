@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 
 RES = Path(__file__).resolve().parent.parent / 'app' / 'src' / 'main' / 'res'
-JAVA = Path(__file__).resolve().parent.parent / 'app' / 'src' / 'main' / 'java' / 'com' / 'nexa' / 'dev'
+JAVA = Path(__file__).resolve().parent.parent / 'app' / 'src' / 'main' / 'java' / 'com' / 'nexa' / 'f'
 
 
 def keys(path):

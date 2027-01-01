@@ -33,6 +33,13 @@ def run_worker(runtime, stopping, *, sleep=time.sleep):
                     except PermissionError:
                         # The owner has not authorised this plan. Nothing runs.
                         _LOG.info('Orchestrator task skipped: plan not authorised')
+                automation = (runtime.automation
+                              if 'automation' in vars(runtime) else None)
+                if automation is not None and callable(getattr(automation, 'run_due', None)):
+                    try:
+                        processed = (automation.run_due(runtime.run_automation) > 0) or processed
+                    except Exception:
+                        _LOG.warning('Automation tick failed; will retry next iteration')
                 if heartbeat is not None:
                     heartbeat.pulse()
             except sqlite3.OperationalError as error:

@@ -7,6 +7,7 @@ from time import monotonic
 
 from .dev_access import ProviderRateLimited
 from .jobs import ProviderUnavailable
+from .resilience import CircuitBreaker, ProviderHealth, backoff_delay
 from .validation import strict_json, valid_model, validate_messages
 
 LOCAL_PREFIX = 'nexa-local/'
@@ -125,13 +126,97 @@ class LocalProvider:
 
 
 class OwnerModels:
-    def __init__(self, remote, local=None):
-        self._remote, self._local = remote, local
+    """Owner routing across an explicit, ordered provider list.
 
-    def _route(self, model):
-        if model.startswith(LOCAL_PREFIX):
-            return self._local, model[len(LOCAL_PREFIX):]
-        return self._remote, model
+    Each configured adapter owns its own circuit breaker and health counters.
+    Failover only happens to an adapter that is explicitly configured, already
+    offers the requested model ID, and is not currently open. Failover is only
+    attempted before any output is produced: a partially streamed answer is
+    never replayed into the same request, so the owner is never billed twice
+    for one completion.
+    """
+
+    def __init__(self, remote, local=None, *, fallback=None, breaker=None, health=None):
+        self._primary = (remote, '')
+        self._local_adapter = (local, LOCAL_PREFIX) if local is not None else None
+        self._remote = remote
+        self._local = local
+        self._fallback = []
+        for adapter, prefix in (fallback or ()):
+            if adapter is None:
+                continue
+            if prefix is not None and not isinstance(prefix, str):
+                raise ValueError('Fallback prefix must be a string or None')
+            self._fallback.append((adapter, prefix))
+        # One breaker and one health record per adapter instance.
+        self._breaker_factory = breaker if breaker is not None else (lambda: CircuitBreaker())
+        self._health_factory = health if health is not None else (lambda: ProviderHealth())
+        self._breakers = {}
+        self._health = {}
+        for pair in self._adapters():
+            self._breaker_for(pair[0])
+            self._health_for(pair[0])
+
+    def _adapters(self):
+        chain = []
+        for pair in (self._primary, self._local_adapter):
+            if pair is not None and pair[0] is not None:
+                chain.append(pair)
+        chain.extend(self._fallback)
+        return chain
+
+    def _breaker_for(self, adapter):
+        key = id(adapter)
+        if key not in self._breakers:
+            self._breakers[key] = self._breaker_factory()
+        return self._breakers[key]
+
+    def _health_for(self, adapter):
+        key = id(adapter)
+        if key not in self._health:
+            self._health[key] = self._health_factory()
+        return self._health[key]
+
+    @staticmethod
+    def _native(model):
+        return model[len(LOCAL_PREFIX):] if model.startswith(LOCAL_PREFIX) else model
+
+    def _candidates(self, model):
+        """Namespace-compatible adapters in configured order."""
+        local = model.startswith(LOCAL_PREFIX)
+        for adapter, prefix in self._adapters():
+            if (prefix == LOCAL_PREFIX) != local:
+                continue
+            if adapter is None:
+                continue
+            yield adapter, prefix
+
+    def _chain(self, model):
+        """Ordered failover chain for this exact model ID.
+
+        The namespace primary (remote or owner-local) always comes first.
+        Explicit fallbacks only join the chain when their breaker is closed and
+        they actually report the requested model ID, so failover never switches
+        the owner to a different model or an unconfigured provider.
+        """
+        wanted = self._native(model)
+        chain = []
+        for index, (adapter, prefix) in enumerate(self._candidates(model)):
+            breaker = self._breaker_for(adapter)
+            if not breaker.allows():
+                continue
+            if index == 0:
+                chain.append((adapter, prefix))
+                continue
+            try:
+                offered = wanted in self._checked_catalog(adapter, prefix)
+            except ProviderUnavailable:
+                breaker.record_failure()
+                self._health_for(adapter).record(ok=False)
+                continue
+            if offered:
+                chain.append((adapter, prefix))
+        return chain
 
     @staticmethod
     def _checked_catalog(adapter, prefix):
@@ -153,35 +238,78 @@ class OwnerModels:
     def catalog(self):
         result = set()
         reachable = False
-        for adapter, prefix in ((self._remote, ''), (self._local, LOCAL_PREFIX)):
+        for adapter, prefix in self._adapters():
             if adapter is None:
                 continue
             try:
                 ids = self._checked_catalog(adapter, prefix)
             except ProviderUnavailable:
+                self._breaker_for(adapter).record_failure()
+                self._health_for(adapter).record(ok=False)
                 continue
             reachable = True
+            self._breaker_for(adapter).record_success()
+            self._health_for(adapter).record(ok=True)
             result.update(ids)
         if not reachable:
             raise ProviderUnavailable
         return frozenset(result)
 
     def active(self, model):
-        adapter, _ = self._route(model)
+        chain = self._chain(model)
+        if not chain:
+            return False
+        adapter, prefix = chain[0]
         try:
-            prefix = LOCAL_PREFIX if model.startswith(LOCAL_PREFIX) else ''
             return model in self._checked_catalog(adapter, prefix)
         except ProviderUnavailable:
             return False
 
-    def stream(self, model, messages):
-        adapter, native = self._route(model)
-        if adapter is None:
-            raise ProviderUnavailable
-        return adapter.stream(native, messages)
+    def _finish(self, adapter, ok, started):
+        if ok:
+            self._breaker_for(adapter).record_success()
+            self._health_for(adapter).record(ok=True, latency=monotonic() - started)
+        else:
+            self._breaker_for(adapter).record_failure()
+            self._health_for(adapter).record(ok=False, latency=monotonic() - started)
 
     def generate(self, model, messages):
-        adapter, native = self._route(model)
-        if adapter is None:
-            raise ProviderUnavailable
-        return adapter.generate(native, messages)
+        """Try each eligible adapter once. Safe: no output has been produced yet."""
+        for adapter, _ in self._chain(model):
+            started = monotonic()
+            try:
+                output = adapter.generate(self._native(model), messages)
+            except (ProviderUnavailable, ProviderRateLimited):
+                self._finish(adapter, False, started)
+                continue
+            self._finish(adapter, True, started)
+            return output
+        raise ProviderUnavailable
+
+    def stream(self, model, messages):
+        """Failover is only attempted before the stream is opened.
+
+        Once an adapter returns a stream, a later failure ends that response;
+        it is never replayed into another provider, so one request can never
+        produce two billed completions.
+        """
+        for adapter, _ in self._chain(model):
+            started = monotonic()
+            try:
+                stream = adapter.stream(self._native(model), messages)
+            except (ProviderUnavailable, ProviderRateLimited):
+                self._finish(adapter, False, started)
+                continue
+            self._finish(adapter, True, started)
+            return stream
+        raise ProviderUnavailable
+
+    def diagnostics(self):
+        """Bounded, credential-free counters for the observability surface."""
+        adapters = []
+        for index, (adapter, prefix) in enumerate(self._adapters()):
+            adapters.append({'adapter': index,
+                             'namespace': 'local' if prefix == LOCAL_PREFIX else 'remote',
+                             'breaker': self._breaker_for(adapter).snapshot(),
+                             'health': self._health_for(adapter).snapshot()})
+        return {'adapters': adapters}

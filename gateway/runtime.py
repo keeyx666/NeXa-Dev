@@ -4,7 +4,7 @@ import re
 
 from .dev_access import DevGateway
 from .jobs import Jobs
-from .operations import with_health
+from .operations import with_health, with_metrics
 from .orchestrator import Orchestrator
 from .provider_router import LOCAL_PREFIX, LocalProvider, OwnerModels
 from .session import SessionVerifier
@@ -51,7 +51,26 @@ class GatewayRuntime:
                     'public_attachments': False, 'public_workspaces': False,
                     'mcp_read_only': True, 'mcp_external_servers': False},
                 revision=lambda: self.public_policy.current()['revision'] if self.public_policy else 0)
-        self.application = with_health(app, jobs.path, worker_required=worker_required,
+        from .chat_jobs_api import _BEARER
+        from .dev_access import _reply
+
+        def guarded(env, start):
+            if env.get('PATH_INFO') != '/v1/owner/metrics':
+                return app(env, start)
+            match = _BEARER.fullmatch(env.get('HTTP_AUTHORIZATION', ''))
+            try:
+                subject = self._authenticate_owner(match[1]) if match else None
+            except Exception:
+                return _reply(start, 503, {'error': 'authentication_unavailable'})
+            if not subject:
+                return _reply(start, 401, {'error': 'owner_session_required'})
+            return metrics_app(env, start)
+
+        metrics_app = with_metrics(app, jobs.path,
+                                   diagnostics=self.provider.diagnostics,
+                                   worker_required=worker_required,
+                                   worker_max_age=worker_max_age)
+        self.application = with_health(guarded, jobs.path, worker_required=worker_required,
                                        worker_max_age=worker_max_age)
 
     def _authenticate_owner(self, token):

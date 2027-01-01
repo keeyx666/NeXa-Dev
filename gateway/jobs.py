@@ -112,6 +112,28 @@ class Jobs:
         with closing(self.connect()) as db:
             return self.view(db, key)
 
+    def counts(self):
+        """Aggregate queue state. No subjects, IDs, prompts or results."""
+        with closing(self.connect()) as db:
+            rows = db.execute('SELECT status, COUNT(*) AS total FROM jobs GROUP BY status').fetchall()
+        counts = {'queued': 0, 'running': 0, 'succeeded': 0, 'failed': 0, 'cancelled': 0}
+        for row in rows:
+            if row['status'] in counts:
+                counts[row['status']] = row['total']
+        counts['active'] = counts['queued'] + counts['running']
+        counts['total'] = sum(counts[key] for key in
+                              ('queued', 'running', 'succeeded', 'failed', 'cancelled'))
+        return counts
+
+    def stuck(self, *, max_age_seconds=1800, clock=None):
+        """Jobs still running past the lease: an operator-facing stuck signal."""
+        now = self.clock() if clock is None else clock()
+        with closing(self.connect()) as db:
+            row = db.execute("""SELECT COUNT(*) FROM jobs
+                                WHERE status='running' AND deadline IS NOT NULL
+                                  AND deadline <= ?""", (now - max_age_seconds,)).fetchone()
+        return row[0]
+
     def cancel(self, subject, job_id):
         key = self.identity(subject, job_id)
         with self.transaction() as db:

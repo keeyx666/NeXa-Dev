@@ -7,6 +7,8 @@ import sqlite3
 from tempfile import mkstemp
 from time import monotonic
 
+import json
+
 from .worker_health import worker_is_fresh
 
 
@@ -50,6 +52,55 @@ def with_health(application, database, *, worker_required=False, worker_max_age=
                                 ('Content-Length', str(len(body))), *extra])
         return [] if method == 'HEAD' else [body]
     return wrapped
+
+
+def with_metrics(application, database, *, diagnostics=None, worker_required=False, worker_max_age=180):
+    """Owner-authenticated, read-only metrics surface. No secrets or payloads.
+
+    Mounted on a path that is not part of the public API, so it cannot be read
+    by a public-scoped session or an anonymous client.
+    """
+    if diagnostics is not None and not callable(diagnostics):
+        raise ValueError('diagnostics must be callable')
+
+    def wrapped(env, start_response):
+        if env.get('PATH_INFO') != '/v1/owner/metrics':
+            return application(env, start_response)
+        method = env.get('REQUEST_METHOD')
+        extra = []
+        if method not in ('GET', 'HEAD'):
+            status, body = '405 Method Not Allowed', b'{"error":"method_not_allowed"}'
+            extra.append(('Allow', 'GET, HEAD'))
+        else:
+            payload = {'jobs': _queue_state(database),
+                       'worker_required': bool(worker_required)}
+            if diagnostics is not None:
+                try:
+                    payload['providers'] = diagnostics()
+                except Exception:
+                    payload['providers'] = {'error': 'diagnostics_unavailable'}
+            body = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('ascii')
+            status = '200 OK'
+        start_response(status, [('Content-Type', 'application/json'), ('Cache-Control', 'no-store'),
+                                ('Content-Length', str(len(body))), *extra])
+        return [] if method == 'HEAD' else [body]
+    return wrapped
+
+
+def _queue_state(database):
+    try:
+        with _existing(database, 0.25) as db:
+            counts = {'queued': 0, 'running': 0, 'succeeded': 0, 'failed': 0, 'cancelled': 0}
+            for row in db.execute('SELECT status, COUNT(*) FROM jobs GROUP BY status'):
+                if row[0] in counts:
+                    counts[row[0]] = row[1]
+            counts['active'] = counts['queued'] + counts['running']
+            counts['stuck'] = db.execute(
+                "SELECT COUNT(*) FROM jobs WHERE status='running' AND deadline IS NOT NULL "
+                "AND deadline <= ?", (monotonic(),)).fetchone()[0]
+            return counts
+    except (OSError, sqlite3.Error):
+        return {'error': 'jobs_unavailable'}
 
 
 def backup_jobs(source, destination):

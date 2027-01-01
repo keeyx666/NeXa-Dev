@@ -35,7 +35,7 @@ public final class OwnerControlActivity extends Activity {
     private static final int TEXT = 0xfff3f6f7, MUTED = 0xffb1bcc6, MINT = 0xff79e5c2, WARN = 0xffffbc93;
 
     private static final String[] PAGES = {
-            "Izin", "Scope", "Pengetahuan", "Otomasi", "Biaya", "Flag"};
+            "Izin", "Scope", "Pengetahuan", "Otomasi", "Biaya", "Flag", "Tugas"};
 
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> new Thread(r, "nexa-owner-control"));
     private OwnerControlClient client;
@@ -168,10 +168,11 @@ public final class OwnerControlActivity extends Activity {
                 : page == 2 ? "Dokumen pengetahuan lokal per workspace."
                 : page == 3 ? "Jadwal otomatis dengan slot atomik."
                 : page == 4 ? "Anggaran biaya per subject."
-                : "Flag server dengan rollout dan kill switch.", 15, MUTED);
+                : page == 5 ? "Flag server dengan rollout dan kill switch."
+                : "Tugas otonom: rencana, status, approval dan audit.", 15, MUTED);
         if (page == 0) permissions(); else if (page == 1) scope();
         else if (page == 2) knowledge(); else if (page == 3) automation();
-        else if (page == 4) cost(); else flags();
+        else if (page == 4) cost(); else if (page == 5) flags(); else tasks();
 
         LinearLayout nav = layout(true);
         root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
@@ -460,7 +461,8 @@ public final class OwnerControlActivity extends Activity {
                         call("Menghapus dokumen", () -> {
                             try {
                                 client.delete("/knowledge", bearer,
-                                        new JSONObject().put("doc_id", docId));
+                                        new JSONObject().put("doc_id", docId)
+                                                .put("workspace", "ws-1"));
                             } catch (Exception failure) {
                                 throw new RuntimeException(failure);
                             }
@@ -577,6 +579,129 @@ public final class OwnerControlActivity extends Activity {
                 }
             });
         });
+    }
+
+    private void tasks() {
+        button(body, "Muat tugas", true, () -> call("Memuat tugas", () -> {
+            try {
+                JSONObject result = client.get("/tasks", bearer);
+                JSONArray tasks = result.optJSONArray("tasks");
+                final StringBuilder summary = new StringBuilder();
+                if (tasks != null) {
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject t = tasks.optJSONObject(i);
+                        if (t == null) continue;
+                        summary.append(t.optString("task_id")).append(" · ")
+                                .append(t.optString("status")).append(" · ")
+                                .append(t.optString("goal")).append('\n');
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary.length() == 0 ? "Belum ada tugas." : summary.toString();
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        EditText taskId = field(body, "task_id (UUID)", "", InputType.TYPE_CLASS_TEXT);
+        button(body, "Lihat tugas", false, () -> call("Memuat tugas", () -> {
+            final String id = taskId.getText().toString().trim();
+            if (id.isEmpty()) {
+                notice = "task_id wajib diisi.";
+                render();
+                return;
+            }
+            try {
+                JSONObject t = client.get("/tasks/" + id, bearer);
+                final String summary = t.optString("status") + " · "
+                        + t.optInt("steps_used") + " langkah · "
+                        + t.optInt("tokens_used") + " unit";
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary;
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Setujui aksi sensitif", false, () -> call("Menyetujui tugas", () -> {
+            final String id = taskId.getText().toString().trim();
+            if (id.isEmpty()) {
+                notice = "task_id wajib diisi.";
+                render();
+                return;
+            }
+            try {
+                JSONObject t = client.get("/tasks/" + id, bearer);
+                final String action = t.optString("approval_action");
+                if (action.isEmpty()) {
+                    notice = "Tugas tidak menunggu approval.";
+                    render();
+                    return;
+                }
+                client.post("/tasks/" + id + "/approve", bearer,
+                        new JSONObject().put("action", action));
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Jeda tugas", false, () -> call("Menjeda tugas", () -> {
+            final String id = taskId.getText().toString().trim();
+            if (id.isEmpty()) {
+                notice = "task_id wajib diisi.";
+                render();
+                return;
+            }
+            try {
+                client.post("/tasks/" + id + "/pause", bearer, new JSONObject());
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Batalkan tugas", false, () -> call("Membatalkan tugas", () -> {
+            final String id = taskId.getText().toString().trim();
+            if (id.isEmpty()) {
+                notice = "task_id wajib diisi.";
+                render();
+                return;
+            }
+            try {
+                client.post("/tasks/" + id + "/cancel", bearer, new JSONObject());
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Audit tugas", false, () -> call("Memuat audit", () -> {
+            final String id = taskId.getText().toString().trim();
+            if (id.isEmpty()) {
+                notice = "task_id wajib diisi.";
+                render();
+                return;
+            }
+            try {
+                JSONObject result = client.get("/tasks/" + id + "/audit", bearer);
+                JSONArray events = result.optJSONArray("events");
+                final StringBuilder summary = new StringBuilder();
+                if (events != null) {
+                    for (int i = 0; i < events.length(); i++) {
+                        JSONObject e = events.optJSONObject(i);
+                        if (e == null) continue;
+                        summary.append(e.optString("phase")).append(" · ")
+                                .append(e.optString("action")).append('\n');
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary.length() == 0 ? "Belum ada audit." : summary.toString();
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
     }
 
     private void flags() {

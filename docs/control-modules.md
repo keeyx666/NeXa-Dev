@@ -68,6 +68,25 @@ dua kali. Kegagalan di-retry maksimal 5 kali lalu ditandai `failed`.
 Jadwal tidak memberi izin: tugas yang dihasilkan tetap melewati batas izin dan
 kebijakan yang sudah ada.
 
+## 6. Autonomous Task Ledger — `gateway/orchestrator.py` + `gateway/orchestrator_api.py`
+
+Batch 16: rencana tugas otonom dengan siklus Plan → Inspect → Execute → Test →
+Verify → Report, ledger SQLite, audit, approval owner, dan resume.
+
+- `GET /v1/owner/tasks` — daftar tugas terbaru (tanpa isi rencana).
+- `POST /v1/owner/tasks` — `{task_id, goal, plan, budget}`; idempoten per UUID.
+- `GET /v1/owner/tasks/{id}` — detail tugas.
+- `POST /v1/owner/tasks/{id}/approve` — `{action}`; hanya untuk tugas yang
+  menunggu approval aksi sensitif.
+- `POST /v1/owner/tasks/{id}/pause` dan `/cancel`.
+- `GET /v1/owner/tasks/{id}/audit?before=N` — jejak audit per tugas.
+
+Langkah yang menyebut aksi sensitif (`deploy`, `merge`, `delete`, `dns`,
+`billing`, `credential`, `signing`, `production`) berhenti di
+`waiting_approval` sampai owner menyetujui aksi yang sama persis. Approval
+terikat pada aksi, bukan pada tugas secara umum. Route ini selalu terpasang
+(owner-only) dan tidak bergantung pada `NEXA_CONTROL_MODULES`.
+
 ## Aktivasi
 
 ```
@@ -85,5 +104,9 @@ dibuat. Ini menjaga perilaku gateway yang sudah ada tetap sama.
   workspace per percakapan.
 - Cost Guardian memblokir saat anggaran habis, tetapi belum memotong di tengah
   stream yang sudah berjalan.
-- UI Android sudah mencakup baca dan mutasi untuk izin, biaya, otomasi dan flag;
-  pengetahuan masih baca saja.
+- UI Android sudah mencakup baca dan mutasi untuk izin, biaya, otomasi, flag,
+  pengetahuan (baca, cari, hapus ber-scope workspace) dan tugas otonom.
+- Penghapusan dokumen pengetahuan kini wajib menyebut `workspace`, sehingga
+  dokumen milik workspace lain tidak ikut terhapus.
+- Approval tugas otonom memeriksa goal tugas dan goal langkah; sebelumnya hanya
+  goal langkah, sehingga tugas dengan goal sensitif bisa lolos tanpa approval.

@@ -72,6 +72,26 @@ def _sensitive(goal):
     return any(word in lowered for word in _SENSITIVE_WORDS)
 
 
+def _approval_action(goal):
+    """The exact sensitive action a goal requires, never a blanket approval.
+
+    The action must be one of SENSITIVE_ACTIONS so the owner approves precisely
+    what will run; a goal that mentions several sensitive words still needs one
+    approval per action.
+    """
+    lowered = goal.lower()
+    if 'production' in lowered:
+        return 'production'
+    for word, action in (('merge', 'merge'), ('deploy', 'deploy'), ('dns', 'dns'),
+                         ('billing', 'billing'), ('credential', 'credential'),
+                         ('signing', 'signing'), ('delete', 'delete'),
+                         ('erase', 'delete'), ('rotate key', 'credential'),
+                         ('force push', 'production')):
+        if word in lowered:
+            return action
+    return 'production'
+
+
 def _validate_plan(tasks):
     if not isinstance(tasks, list) or not 1 <= len(tasks) <= MAX_PLAN_TASKS:
         raise ValueError('Plan must contain 1..%d tasks' % MAX_PLAN_TASKS)
@@ -159,6 +179,17 @@ class Orchestrator:
         row['plan'] = json.loads(row['plan'])
         row['step_results'] = json.loads(row['step_results'])
         return row
+
+    def tasks(self, *, limit=50):
+        """Bounded task listing for the owner console. No plan bodies, no secrets."""
+        if type(limit) is not int or not 1 <= limit <= 200:
+            raise ValueError('Invalid limit')
+        with closing(self.jobs.connect()) as db:
+            rows = db.execute('SELECT task_id, owner, goal, status, current_phase, '
+                              'tokens_used, steps_used, approval_action, error, created, updated '
+                              'FROM nexa_tasks ORDER BY created DESC, task_id LIMIT ?',
+                              (limit,)).fetchall()
+        return [dict(row) for row in rows]
 
     def audit(self, task_id, *, before=0, limit=50):
         if not _task_id(task_id) or type(before) is not int or before < 0 or not 1 <= limit <= 200:
@@ -282,7 +313,7 @@ class Orchestrator:
         if not callable(generate) or not callable(allows):
             raise TypeError('Provider and policy callbacks required')
         with self.jobs.transaction() as db:
-            row = db.execute("SELECT task_id FROM nexa_tasks WHERE status IN ('queued', 'paused') "
+            row = db.execute("SELECT task_id FROM nexa_tasks WHERE status='queued' "
                              'ORDER BY created, task_id LIMIT 1').fetchone()
             if row is None:
                 return False
@@ -290,7 +321,7 @@ class Orchestrator:
             if task is None:
                 return False
             db.execute("UPDATE nexa_tasks SET status='running', updated=? WHERE task_id=? "
-                       "AND status IN ('queued', 'paused')",
+                       "AND status='queued'",
                        (self.clock(), task['task_id']))
         return self._run(task['task_id'], generate, allows)
 
@@ -324,12 +355,13 @@ class Orchestrator:
                 if task['status'] not in ('running',):
                     break
                 phase = PHASES[min(task['current_phase'], len(PHASES) - 1)]
-                if _sensitive(row['goal']):
+                if _sensitive(row['goal']) or _sensitive(task['goal']):
                     if not task['approval_granted'] or task['approval_action'] is None:
                         with self.jobs.transaction() as db:
                             db.execute("UPDATE nexa_tasks SET status='waiting_approval', approval_action=?, "
                                        'updated=? WHERE task_id=?',
-                                       ('production', self.clock(), task_id))
+                                       (_approval_action(row['goal'] + ' ' + task['goal']),
+                                        self.clock(), task_id))
                             self._audit(db, task_id, phase, 'orchestrator', 'approval_required',
                                         json.dumps({'task': row['id']}, separators=(',', ':')))
                         return True

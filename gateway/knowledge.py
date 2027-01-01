@@ -122,13 +122,22 @@ class KnowledgeBase:
         return {'doc_id': doc_id, 'workspace': workspace, 'chunks': len(pieces),
                 'units': len(text)}
 
-    def delete(self, doc_id):
+    def delete(self, doc_id, *, workspace=None):
+        """Delete one document. When a workspace is given, a document that
+        belongs to another workspace is never touched."""
         if not isinstance(doc_id, str) or not doc_id:
             raise KnowledgeError('Invalid document id')
+        if workspace is not None and (not isinstance(workspace, str) or not workspace):
+            raise KnowledgeError('Invalid workspace')
         with self.jobs.transaction() as db:
-            removed = db.execute('DELETE FROM knowledge_documents WHERE doc_id=?',
-                                 (doc_id,)).rowcount
-            db.execute('DELETE FROM knowledge_chunks WHERE doc_id=?', (doc_id,))
+            if workspace is None:
+                removed = db.execute('DELETE FROM knowledge_documents WHERE doc_id=?',
+                                     (doc_id,)).rowcount
+            else:
+                removed = db.execute('DELETE FROM knowledge_documents WHERE doc_id=? AND workspace=?',
+                                     (doc_id, workspace)).rowcount
+            if removed:
+                db.execute('DELETE FROM knowledge_chunks WHERE doc_id=?', (doc_id,))
         return {'doc_id': doc_id, 'removed': removed}
 
     def reindex(self, doc_id):

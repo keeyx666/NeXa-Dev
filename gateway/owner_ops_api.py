@@ -104,9 +104,9 @@ def with_owner_ops(application, *, authorize, permissions=None, knowledge=None,
                     raise ValueError('Invalid payload')
                 return 200, knowledge.ingest(body['workspace'], body['doc_id'],
                                              body['title'], body['text']), []
-            if not isinstance(body, dict) or set(body) != {'doc_id'}:
+            if not isinstance(body, dict) or set(body) != {'doc_id', 'workspace'}:
                 raise ValueError('Invalid payload')
-            return 200, knowledge.delete(body['doc_id']), []
+            return 200, knowledge.delete(body['doc_id'], workspace=body['workspace']), []
         if path == ROOT + '/automation':
             if method == 'GET':
                 return 200, {'schedules': automation.schedules()}, []

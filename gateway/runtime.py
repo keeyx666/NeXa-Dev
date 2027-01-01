@@ -90,6 +90,10 @@ class GatewayRuntime:
             app = with_owner_ops(app, authorize=self._authenticate_owner,
                                  permissions=self.permissions, knowledge=self.knowledge,
                                  automation=self.automation, cost=self.cost)
+        from .orchestrator_api import with_owner_tasks
+        app = with_owner_tasks(app, authorize=self._authenticate_owner,
+                               orchestrator=self.orchestrator,
+                               owner_subject=self.owner_subject)
         if self.feature_flags is not None:
             from .feature_flags import with_feature_flags
             app = with_feature_flags(app, self.feature_flags,

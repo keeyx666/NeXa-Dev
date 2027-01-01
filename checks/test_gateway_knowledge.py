@@ -94,6 +94,15 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual([], self.kb.documents('ws-1'))
         self.assertEqual([], self.kb.search('ws-1', 'alpha'))
 
+    def test_delete_is_scoped_to_workspace_when_given(self):
+        self.kb.ingest('ws-1', 'doc-1', 'Panduan', 'alpha beta')
+        result = self.kb.delete('doc-1', workspace='ws-2')
+        self.assertEqual(0, result['removed'])
+        self.assertEqual(1, len(self.kb.documents('ws-1')))
+        result = self.kb.delete('doc-1', workspace='ws-1')
+        self.assertEqual(1, result['removed'])
+        self.assertEqual([], self.kb.documents('ws-1'))
+
     def test_reindex_rebuilds_terms(self):
         self.kb.ingest('ws-1', 'doc-1', 'Panduan', 'alpha beta')
         result = self.kb.reindex('doc-1')

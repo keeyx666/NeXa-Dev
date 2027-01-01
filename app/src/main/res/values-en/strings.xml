@@ -63,4 +63,18 @@
     <string name="tab_history">History</string>
     <string name="tab_controls">Controls</string>
     <string name="lab_compare_two">Compare two answers</string>
+
+    <!-- Agent engine -->
+    <string name="agent_title">Agent Engine</string>
+    <string name="agent_subtitle">Run a task DAG with retry, timeout, checkpoint, and recovery.</string>
+    <string name="agent_idle">Ready. One task per line, e.g. research -&gt; write.</string>
+    <string name="agent_running">Running…</string>
+    <string name="agent_done">Done: %1$s (%2$d ms)</string>
+    <string name="agent_error">Failed: %1$s</string>
+    <string name="agent_empty">No checkpoint yet.</string>
+    <string name="agent_input_hint">task1
+task2 -&gt; task1</string>
+    <string name="agent_run">Run</string>
+    <string name="agent_cancel">Cancel</string>
+    <string name="agent_reset">Clear checkpoint</string>
 </resources>

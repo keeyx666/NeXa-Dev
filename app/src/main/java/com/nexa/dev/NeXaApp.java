@@ -254,6 +254,11 @@ public final class NeXaApp extends Activity {
         button(tools2, getString(R.string.action_export), false, () -> startActivity(new Intent(this, ExportActivity.class)));
         button(tools2, getString(R.string.action_quick_prompts), false, () -> startActivity(new Intent(this, QuickPromptsActivity.class)));
 
+        LinearLayout tools3 = col();
+        tools3.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(tools3);
+        button(tools3, getString(R.string.agent_title), false, () -> startActivity(new Intent(this, AgentEngineActivity.class)));
+
         spacer(body, 14);
         text(body, getString(R.string.section_recent_conversations), 18, C_TEXT, true);
         if (conversations.count() == 0) {

@@ -64,4 +64,18 @@
     <string name="tab_history">Riwayat</string>
     <string name="tab_controls">Kontrol</string>
     <string name="lab_compare_two">Bandingkan dua jawaban</string>
+
+    <!-- Agent engine -->
+    <string name="agent_title">Agent Engine</string>
+    <string name="agent_subtitle">Jalankan DAG tugas dengan retry, timeout, checkpoint, dan recovery.</string>
+    <string name="agent_idle">Siap. Tulis satu tugas per baris, contoh: riset -&gt; tulis.</string>
+    <string name="agent_running">Menjalankan…</string>
+    <string name="agent_done">Selesai: %1$s (%2$d ms)</string>
+    <string name="agent_error">Gagal: %1$s</string>
+    <string name="agent_empty">Belum ada checkpoint.</string>
+    <string name="agent_input_hint">tugas1
+tugas2 -&gt; tugas1</string>
+    <string name="agent_run">Jalankan</string>
+    <string name="agent_cancel">Batalkan</string>
+    <string name="agent_reset">Hapus checkpoint</string>
 </resources>

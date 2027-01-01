@@ -23,7 +23,7 @@ Lampiran hanya teks UTF-8 lokal, bukan PDF/gambar/audio/OCR. Studio belum termas
 
 **Signing installable:** key asli/pertama harus dibuat/disediakan pemilik dan masuk ke empat Secrets + `NEXA_RELEASE_CERT_SHA256`. MCP sesi ini tidak menyediakan penulisan Secrets atau terminal komputer pemilik. Jangan mengirim password/keystore di chat. Dispatch `require_signed=true` adalah gate sebenarnya, bukan unsigned push audit.
 
-**Production:** diperlukan hosting/VPS, DNS/TLS, env privat, approved model IDs nyata, trusted owner/public login dan acceptance Xemarux live. Template dan Gunicorn loopback bukan deployment. Periksa [checkpoint](rebuild-checkpoint.md) serta production evidence; jangan menyebut backend live hanya karena build hijau.
+**Production:** diperlukan hosting/VPS, DNS/TLS, env privat, approved model IDs nyata, trusted owner/public login dan acceptance Lucif live. Template dan Gunicorn loopback bukan deployment. Periksa [checkpoint](rebuild-checkpoint.md) serta production evidence; jangan menyebut backend live hanya karena build hijau.
 
 ## Verifikasi
 

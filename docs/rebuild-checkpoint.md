@@ -23,7 +23,7 @@ Commit terbaru: [`e55ce57`](https://github.com/keeyx666/NeXa-Dev/commit/e55ce573
 
 - Ada adapter Ollama-compatible owner-only yang opt-in (`gateway/provider_router.py`) dengan endpoint loopback, daftar model eksplisit, validasi NDJSON, batas ukuran, dan penolakan event remote/cloud. Model lokal diprefix `nexa-local/` dan tidak masuk katalog/public policy.
 - Ada tes protokol provider lokal dan circuit/fallback foundation di `checks/test_provider_router.py`; bukti CI terbaru [durable checks](https://github.com/keeyx666/NeXa-Dev/actions/runs/52957481988), [gateway deploy checks](https://github.com/keeyx666/NeXa-Dev/actions/runs/52957481887), dan [rebuild verification](https://github.com/keeyx666/NeXa-Dev/actions/runs/52957481941) sukses. Emulator [run 52957481957](https://github.com/keeyx666/NeXa-Dev/actions/runs/52957481957) masih berlangsung pada checkpoint sebelumnya.
-- **Sesudah commit ini**, runtime belum mengaktifkan adapter lokal secara default; integrasi `GatewayRuntime`, public catalog filtering, capability metadata/health, dan uji API end-to-end masih pekerjaan berikutnya. Xemarux tetap adapter aktif yang terverifikasi; provider lokal belum live-tested.
+- **Sesudah commit ini**, runtime belum mengaktifkan adapter lokal secara default; integrasi `GatewayRuntime`, public catalog filtering, capability metadata/health, dan uji API end-to-end masih pekerjaan berikutnya. Lucif tetap adapter aktif yang terverifikasi; provider lokal belum live-tested.
 
 ## Gerbang eksternal
 

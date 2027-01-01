@@ -11,6 +11,24 @@ import javax.net.ssl.HttpsURLConnection;
 final class GatewayClient {
     private static final String BASE="https://api.hainexa.com/v1";
     interface Listener { void delta(String text) throws Exception; }
+
+    /** Only deliberate, credential-free HTTP notices are safe to display to the owner. */
+    static final class RequestException extends IOException {
+        RequestException(String notice) { super(notice); }
+    }
+
+    static String httpNotice(int code, String retryAfter) {
+        if (code == 401 || code == 403) return "Akses gateway ditolak (HTTP " + code + ").";
+        if (code != 429) return "Gateway gagal (HTTP " + code + ").";
+        String wait = " Coba lagi nanti.";
+        if (retryAfter != null && retryAfter.matches("[1-9][0-9]{0,3}")) {
+            int seconds = Integer.parseInt(retryAfter);
+            if (seconds <= 3600) wait = " Coba lagi dalam " + seconds + " detik.";
+        }
+        return "Kuota atau batas permintaan provider tercapai." + wait
+                + " Tidak ada pengiriman ulang otomatis. Bila Ollama lokal tersedia, pilih model nexa-local/... secara manual di Gateway.";
+    }
+
     private volatile HttpsURLConnection active;
     private volatile boolean cancelled;
     void cancel(){cancelled=true; HttpsURLConnection c=active; if(c!=null)c.disconnect();}
@@ -20,7 +38,9 @@ final class GatewayClient {
         active=c;
         try {
             if(cancelled) throw new IOException("Dibatalkan");
-            c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(60000);
+            // The upstream can take >60s before its first token; keep a bounded
+            // client read timeout beyond the gateway's 80s generation deadline.
+            c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(120000);
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Authorization","Bearer "+token);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
@@ -30,7 +50,7 @@ final class GatewayClient {
             try(OutputStream out=c.getOutputStream()){out.write(bytes);}
             int code=c.getResponseCode();
             TlsPinning.verify(c);
-            if(code!=200) throw new IOException(code==401 || code==403 ? "Akses gateway ditolak (HTTP "+code+")." : code==429 ? "Kuota atau batas permintaan tercapai." : "Gateway gagal (HTTP "+code+").");
+            if (code != 200) throw new RequestException(httpNotice(code, c.getHeaderField("Retry-After")));
             String contentType=c.getContentType();
             if(contentType==null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("text/event-stream")) throw new IOException("Gateway tidak mengirim stream SSE.");
             try(BufferedReader reader=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){

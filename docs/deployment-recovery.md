@@ -10,7 +10,7 @@ Template di `deploy/` tidak mengubah DNS, membuat server, memasang sertifikat, a
 4. Tinjau dan pasang unit systemd HTTP/worker. Keduanya harus memakai env/volume lokal yang sama. Restart otomatis tidak berarti job dikirim ulang; lease yang terputus menjadi terminal. Jangan jalankan banyak host pada SQLite jaringan.
 5. Konfigurasikan reverse proxy dengan template Nginx, sertifikat sah dan DNS `api.hainexa.com` ke host yang benar. Template menonaktifkan retry upstream, buffering SSE, cache dan access log. Batasi port 8000 hanya loopback. Verifikasi `nginx -t` sebelum reload; belum diuji terhadap host production pada batch ini.
 6. Jalankan `python scripts/gateway_probe.py`: memeriksa DNS/TLS melalui koneksi HTTPS tervalidasi, health/baca database, penolakan anonim dan token invalid. Tidak mengikuti redirect. Output tersanitasi. Probe tidak membuat job atau menjalankan inferensi. Opsi env lokal `NEXA_OWNER_PROBE_TOKEN` menambah GET katalog owner (jangan aktifkan shell tracing/logging token).
-7. Uji sesi owner tepercaya, katalog live, satu inferensi sintetis berizin, putus klien lalu baca hasil UUID yang sama, dan recovery pada volume terisolasi. Hasil probe anonim tidak membuktikan login owner, worker sehat, atau Xemarux inference live.
+7. Uji sesi owner tepercaya, katalog live, satu inferensi sintetis berizin, putus klien lalu baca hasil UUID yang sama, dan recovery pada volume terisolasi. Hasil probe anonim tidak membuktikan login owner, worker sehat, atau Lucif inference live.
 
 ## Recovery tanpa replay
 

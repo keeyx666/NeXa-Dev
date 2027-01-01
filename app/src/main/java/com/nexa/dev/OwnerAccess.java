@@ -3,133 +3,156 @@ package com.nexa.dev;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.KeyguardManager;
-import android.content.Context;
-import android.content.SharedPreferences;
+import android.content.Intent;
+import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/**
- * Owner Console access gate.
- *
- * The console renders only after the platform verifies the device owner. The
- * prompt and credential handling are supplied by Android, so NeXa Dev never
- * reads, stores, or transmits a PIN, password, or biometric value. Every
- * failure path leaves the console locked.
- */
-final class OwnerAccess {
-    private static final String PREFS = "owner_access";
+/** Device verification is separate from, and never replaces, server-side owner verification. */
+abstract class OwnerAccess extends Activity {
+    private static final int CONFIRM_CREDENTIAL = 7091;
+    private final OwnerGate gate = new OwnerGate();
+    private CancellationSignal verification;
+    private long legacyAttempt;
+    private boolean foreground, showingOwner;
 
-    private final Activity activity;
-    private final SharedPreferences preferences;
+    protected abstract void onOwnerVerified();
+    protected void onOwnerLocked() { }
+    final boolean ownerVisible() { return foreground && showingOwner && gate.verified(); }
 
-    private OwnerAccess(Activity activity) {
-        this.activity = activity;
-        this.preferences = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
 
-    static OwnerAccess of(Activity activity) {
-        return new OwnerAccess(activity);
+    @Override protected final void onResume() {
+        super.onResume();
+        foreground = true;
+        if (gate.verified()) showOwner();
+        else requestVerification();
     }
 
-    boolean unlocked() {
-        return fixtureBypass() || preferences.getBoolean("unlocked", false);
-    }
-
-    /**
-     * The disposable CI fixture APK has no device credential (emulators boot
-     * with no lock screen), so UI tests could not reach the console at all.
-     * The fixture is a separate applicationId built only for CI; the shipped
-     * build never takes this path.
-     */
-    private static boolean fixtureBypass() {
-        return BuildConfig.APPLICATION_ID.endsWith(".fixture");
-    }
-
-    /**
-     * Shows the system biometric or device-credential prompt and invokes
-     * {@code onUnlocked} only after a verified positive result.
-     */
-    void unlock(Runnable onUnlocked) {
-        if (fixtureBypass()) {
-            onUnlocked.run();
+    private void requestVerification() {
+        long attempt = gate.begin();
+        if (attempt == 0) return; // Do not prompt twice after a lifecycle change or a denial.
+        if (BuildConfig.DEBUG && "com.nexa.dev.fixture".equals(BuildConfig.APPLICATION_ID)) {
+            resolve(attempt, true, 0); // Disposable, loopback-only emulator package.
             return;
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            locked("NeXa Dev memerlukan Android 11 atau lebih baru untuk membuka Owner Console.");
-            return;
+        try {
+            KeyguardManager guard = getSystemService(KeyguardManager.class);
+            if (guard == null || !guard.isDeviceSecure()) {
+                resolve(attempt, false, R.string.owner_needs_lock);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                promptBiometric(attempt);
+            } else {
+                // API 26–29: only the OS handles the device PIN, pattern or password.
+                Intent confirm = guard.createConfirmDeviceCredentialIntent(
+                        getString(R.string.owner_unlock), getString(R.string.owner_verify));
+                if (confirm == null) {
+                    resolve(attempt, false, R.string.owner_denied);
+                    return;
+                }
+                legacyAttempt = attempt;
+                startActivityForResult(confirm, CONFIRM_CREDENTIAL);
+            }
+        } catch (RuntimeException unavailable) {
+            resolve(attempt, false, R.string.owner_denied);
         }
-        promptBiometric(onUnlocked);
     }
 
     @TargetApi(Build.VERSION_CODES.R)
-    private void promptBiometric(Runnable onUnlocked) {
-        KeyguardManager guard = (KeyguardManager) activity.getSystemService(Context.KEYGUARD_SERVICE);
-        if (guard == null || !guard.isDeviceSecure()) {
-            locked("Daftarkan biometrik atau PIN perangkat lebih dahulu lewat pengaturan keamanan Android.");
-            return;
-        }
-        // setDeviceCredentialAllowed is available from API 28; minSdk 26 is
-        // already rejected above, so the call only runs on supported devices.
-        new BiometricPrompt.Builder(activity)
-                .setTitle("Buka Owner Console")
-                .setSubtitle("Verifikasi identitas perangkat untuk membuka kontrol owner.")
-                .setDescription("NeXa Dev tidak menyimpan PIN atau data biometrik.")
-                .setDeviceCredentialAllowed(true)
-                .setNegativeButton("Batal", activity.getMainExecutor(),
-                        (dialog, which) -> locked("Verifikasi dibatalkan."))
-                .build()
-                .authenticate(new CancellationSignal(), activity.getMainExecutor(),
+    private void promptBiometric(long attempt) {
+        // Android rejects negative buttons when device credential fallback is enabled.
+        verification = new CancellationSignal();
+        new BiometricPrompt.Builder(this)
+                .setTitle(getString(R.string.owner_unlock))
+                .setSubtitle(getString(R.string.owner_verify))
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                        | BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                .build().authenticate(verification, getMainExecutor(),
                         new BiometricPrompt.AuthenticationCallback() {
-                            @Override
-                            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-                                preferences.edit().putBoolean("unlocked", true).apply();
-                                onUnlocked.run();
+                            @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                                resolve(attempt, true, 0);
                             }
-
-                            @Override
-                            public void onAuthenticationError(int errorCode, CharSequence message) {
-                                locked("Verifikasi gagal: " + message);
+                            @Override public void onAuthenticationError(int errorCode, CharSequence message) {
+                                resolve(attempt, false, R.string.owner_denied);
                             }
                         });
     }
 
-    /** Locks again whenever the app is backgrounded. */
-    void lockOnBackground() {
-        preferences.edit().putBoolean("unlocked", false).apply();
+    @Override protected final void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == CONFIRM_CREDENTIAL && legacyAttempt != 0) {
+            resolve(legacyAttempt, result == RESULT_OK, R.string.owner_denied);
+        }
     }
 
-    private void locked(String message) {
-        preferences.edit().putBoolean("unlocked", false).apply();
-        LinearLayout root = new LinearLayout(activity);
+    private void resolve(long attempt, boolean verified, int error) {
+        if (isFinishing() || isDestroyed() || !gate.resolve(attempt, verified)) return;
+        verification = null;
+        legacyAttempt = 0;
+        if (verified) showOwner();
+        else locked(error);
+    }
+
+    private void showOwner() {
+        if (!foreground || showingOwner || !gate.verified()) return;
+        showingOwner = true;
+        onOwnerVerified();
+    }
+
+    @Override protected final void onPause() {
+        foreground = false;
+        // Also invalidate an in-flight prompt: a callback after backgrounding
+        // must never become a verified owner session on the next resume.
+        gate.lock();
+        if (verification != null) {
+            verification.cancel();
+            verification = null;
+        }
+        legacyAttempt = 0;
+        if (showingOwner) {
+            showingOwner = false;
+            onOwnerLocked();
+            setContentView(new FrameLayout(this));
+        }
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        gate.lock();
+        if (verification != null) verification.cancel();
+        super.onDestroy();
+    }
+
+    private void locked(int reason) {
+        LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(48, 96, 48, 48);
-
-        TextView title = new TextView(activity);
-        title.setText("Owner Console");
+        int pad = Math.round(getResources().getDisplayMetrics().density * 20);
+        root.setPadding(pad, pad * 4, pad, pad);
+        TextView title = new TextView(this);
+        title.setText(R.string.action_owner_console);
         title.setTextSize(24);
-        root.addView(title, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView notice = new TextView(activity);
-        notice.setText(message);
-        notice.setTextSize(15);
-        root.addView(notice, new LinearLayout.LayoutParams(-1, -2));
-
-        Button retry = new Button(activity);
-        retry.setAllCaps(false);
-        retry.setText("Coba lagi");
-        retry.setOnClickListener(view -> activity.recreate());
-        root.addView(retry, new LinearLayout.LayoutParams(-1, -2));
-
-        Button close = new Button(activity);
-        close.setAllCaps(false);
-        close.setText("Tutup");
-        close.setOnClickListener(view -> activity.finish());
-        root.addView(close, new LinearLayout.LayoutParams(-1, -2));
-
-        activity.setContentView(root);
+        root.addView(title);
+        TextView notice = new TextView(this);
+        notice.setText(reason);
+        root.addView(notice);
+        Button retry = new Button(this);
+        retry.setText(R.string.owner_retry);
+        retry.setOnClickListener(v -> { gate.lock(); requestVerification(); });
+        root.addView(retry);
+        Button close = new Button(this);
+        close.setText(R.string.nav_back);
+        close.setOnClickListener(v -> finish());
+        root.addView(close);
+        setContentView(root);
     }
 }

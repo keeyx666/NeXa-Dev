@@ -259,6 +259,7 @@ public final class NeXaApp extends Activity {
         body.addView(tools3);
         button(tools3, getString(R.string.agent_title), false, () -> startActivity(new Intent(this, AgentEngineActivity.class)));
         button(tools3, getString(R.string.action_owner_control), false, () -> startActivity(new Intent(this, OwnerControlActivity.class)));
+        button(body, getString(R.string.tools_title), false, () -> startActivity(new Intent(this, ToolDiscoveryActivity.class)));
 
         spacer(body, 14);
         text(body, getString(R.string.section_recent_conversations), 18, C_TEXT, true);
@@ -543,7 +544,7 @@ public final class NeXaApp extends Activity {
         scroll.addView(body);
 
         text(body, "Nama provider", 14, C_MUTED, true);
-        EditText name = field(body, isEdit ? editingProvider.optString("name", "") : "", "mis. xemarux");
+        EditText name = field(body, isEdit ? editingProvider.optString("name", "") : "", "mis. lucif");
         spacer(body, 8);
         text(body, "Endpoint (URL dasar)", 14, C_MUTED, true);
         EditText url = field(body, isEdit ? editingProvider.optString("baseUrl", "") : "", "https://contoh.com/v1");
@@ -603,7 +604,7 @@ public final class NeXaApp extends Activity {
         text(body, activeProvider.optString("baseUrl", ""), 13, C_MUTED, false);
         spacer(body, 6);
         text(body, "Muat daftar model", 16, C_TEXT, true);
-        text(body, "Tarik daftar model dari endpoint provider (OpenAI-compatible).", 13, C_MUTED, false);
+        text(body, "Tarik daftar model dari endpoint provider Lucif (https://lucif.ai) sesuai daftar yang disetujui.", 13, C_MUTED, false);
         spacer(body, 6);
         LinearLayout row = col();
         row.setOrientation(LinearLayout.HORIZONTAL);

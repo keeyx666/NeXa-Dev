@@ -25,7 +25,7 @@ Subdomain tidak dibuat sebelum layanan benar-benar tersedia:
 - `api.hainexa.com` — backend staging/production setelah gateway, rate limit, logging aman, dan secret manager siap;
 - `status.hainexa.com` — status layanan setelah ada service yang dipantau.
 
-Jangan arahkan `api` ke GitHub Pages. Jangan memasukkan Xemarux API key ke aplikasi Android atau static site.
+Jangan arahkan `api` ke GitHub Pages. Jangan memasukkan LUCIF_API_KEY ke aplikasi Android atau static site.
 
 ## Checklist DNS
 

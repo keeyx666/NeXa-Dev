@@ -22,7 +22,8 @@ final class ChatGateway {
 
     ChatGateway(SharedPreferences prefs) {
         this.prefs = prefs;
-        model = prefs.getString("model", "");
+        String savedModel = prefs.getString("model", "lucif");
+        model = savedModel == null || savedModel.isEmpty() ? "lucif" : savedModel;
         durable = prefs.getBoolean("durable_jobs", false);
     }
 
@@ -33,6 +34,7 @@ final class ChatGateway {
         form.setPadding(pane.dp(20), pane.dp(8), pane.dp(20), pane.dp(8));
         pane.text(form, "api.hainexa.com", 15, ChatPane.MINT);
         pane.text(form, "Pengiriman menyertakan konteks sesi ini, termasuk pesan offline. Gunakan sesi baru bila tidak ingin menyertakannya.", 14, ChatPane.TEXT);
+        pane.text(form, "Batas provider tidak bisa dilewati. Jika model remote sedang dibatasi, pilih nexa-local/<nama-model> hanya bila Ollama lokal sudah diaktifkan di gateway.", 14, ChatPane.TEXT);
         EditText modelInput = new EditText(pane.host);
         modelInput.setSingleLine(true);
         modelInput.setHint("ID model untuk pesan baru");
@@ -58,7 +60,7 @@ final class ChatGateway {
                 .setPositiveButton("Terapkan", null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String nextModel = modelInput.getText().toString().trim();
-            if (nextModel.codePoints().anyMatch(Character::isISOControl)) {
+            if (nextModel.isEmpty() || nextModel.codePoints().anyMatch(Character::isISOControl)) {
                 modelInput.setError("Isi ID model yang valid."); return;
             }
             String bearer = session.getText().toString().trim();
@@ -109,7 +111,8 @@ final class ChatGateway {
                     stream.stream(token, model, messages, delta -> {
                         text.append(delta);
                         long now = SystemClock.elapsedRealtime();
-                        if (now - last[0] >= 300) {
+                        // Keep streaming perceptibly live while bounding UI redraws.
+                        if (last[0] == 0 || now - last[0] >= 80) {
                             last[0] = now;
                             String value = text.toString();
                             ui.post(() -> partial.accept(value));

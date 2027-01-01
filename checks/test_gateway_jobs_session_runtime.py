@@ -63,7 +63,7 @@ class RuntimeConfigTests(unittest.TestCase):
             environ = {
                 'NEXA_OWNER_SUBJECT': 'owner-1',
                 'NEXA_SESSION_SECRET': 's' * 32,
-                'XEMARUX_API_KEY': 'provider-key',
+                'LUCIF_API_KEY': 'provider-key',
                 'NEXA_APPROVED_MODELS': 'model-a, model-b',
                 'NEXA_JOBS_DB': str(Path(folder) / 'jobs.sqlite3'),
             }
@@ -82,7 +82,7 @@ class RuntimeConfigTests(unittest.TestCase):
         base = {
             'NEXA_OWNER_SUBJECT': 'owner-1',
             'NEXA_SESSION_SECRET': 's' * 32,
-            'XEMARUX_API_KEY': 'provider-key',
+            'LUCIF_API_KEY': 'provider-key',
             'NEXA_JOBS_DB': ':memory:',
         }
         with self.assertRaises(RuntimeError):

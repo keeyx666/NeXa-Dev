@@ -10,7 +10,7 @@ class RuntimeProviderTests(unittest.TestCase):
     def test_optional_local_provider_requires_pair_and_is_owner_only(self):
         base = {
             'NEXA_OWNER_SUBJECT': 'owner-1', 'NEXA_SESSION_SECRET': 's' * 32,
-            'XEMARUX_API_KEY': 'provider-key', 'NEXA_APPROVED_MODELS': 'remote-a',
+            'LUCIF_API_KEY': 'provider-key', 'NEXA_APPROVED_MODELS': 'remote-a',
         }
         with tempfile.TemporaryDirectory() as folder:
             base['NEXA_JOBS_DB'] = str(Path(folder) / 'jobs.sqlite3')
@@ -26,7 +26,7 @@ class RuntimeProviderTests(unittest.TestCase):
     def test_invalid_local_model_id_fails_closed(self):
         with tempfile.TemporaryDirectory() as folder:
             base = {'NEXA_OWNER_SUBJECT': 'owner-1', 'NEXA_SESSION_SECRET': 's' * 32,
-                    'XEMARUX_API_KEY': 'provider-key', 'NEXA_APPROVED_MODELS': 'remote-a',
+                    'LUCIF_API_KEY': 'provider-key', 'NEXA_APPROVED_MODELS': 'remote-a',
                     'NEXA_JOBS_DB': str(Path(folder) / 'jobs.sqlite3'),
                     'NEXA_LOCAL_PROVIDER_URL': 'http://127.0.0.1:11434'}
             with self.assertRaises(RuntimeError): create_runtime({**base, 'NEXA_LOCAL_MODELS': 'bad model'})

@@ -85,7 +85,7 @@ class SiteAccessibilityTests(unittest.TestCase):
     def test_no_credentials_or_secrets_are_embedded(self):
         lowered = self.html.lower()
         for secret in ('api_key', 'apikey', 'secret', 'token', 'bearer', 'password',
-                       'xemarux', 'sk-', 'ghp_'):
+                       'lucif', 'sk-', 'ghp_'):
             self.assertNotIn(secret, lowered, 'Credential-like string found: ' + secret)
 
     def test_no_insecure_or_untrusted_resources(self):

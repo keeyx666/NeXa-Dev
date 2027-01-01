@@ -19,4 +19,4 @@ NeXa Dev tetap `com.nexa.dev` dengan basis native dari repo ini. Tidak menyalin 
 
 Token sesi gateway bukan API key provider; tidak dipersistenkan atau diekspor otomatis. Mode offline tidak mengirim di background. Teks yang ditambahkan dari Studio harus ditinjau; jika nanti Kirim ditekan, konteks ikut sebagai user message dan dapat memuat instruksi dokumen yang tidak tepercaya.
 
-Lihat [checkpoint per commit](rebuild-checkpoint.md), [Studio](studio-local.md), [backup Android](android-backup.md), [akses publik](public-access.md), [MCP](mcp-readonly.md) dan [signing](signing-permanent.md). CI host/emulator tidak membuktikan perangkat fisik, login/deployment production atau inferensi Xemarux live.
+Lihat [checkpoint per commit](rebuild-checkpoint.md), [Studio](studio-local.md), [backup Android](android-backup.md), [akses publik](public-access.md), [MCP](mcp-readonly.md) dan [signing](signing-permanent.md). CI host/emulator tidak membuktikan perangkat fisik, login/deployment production atau inferensi Lucif live.

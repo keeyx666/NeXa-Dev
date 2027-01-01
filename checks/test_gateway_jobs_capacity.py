@@ -77,10 +77,10 @@ class CapacityTests(unittest.TestCase):
 
     def test_runtime_http_admission_and_configuration(self):
         env = {'NEXA_OWNER_SUBJECT': SUBJECT, 'NEXA_SESSION_SECRET': 'synthetic-fixture-' * 3,
-               'XEMARUX_API_KEY': 'fixture-only', 'NEXA_APPROVED_MODELS': MODEL,
+               'LUCIF_API_KEY': 'fixture-only', 'NEXA_APPROVED_MODELS': MODEL,
                'NEXA_JOBS_DB': str(self.path)}
         provider = Mock(active_models=lambda: [MODEL])
-        with patch('gateway.runtime.Xemarux', return_value=provider):
+        with patch('gateway.runtime.Lucif', return_value=provider):
             self.assertEqual(64, create_runtime(env).jobs.max_active)
             for invalid in ('', '0', '10001', ' 2', '-1', 'yes'):
                 with self.subTest(value=invalid), self.assertRaisesRegex(RuntimeError, 'NEXA_MAX_ACTIVE_JOBS'):

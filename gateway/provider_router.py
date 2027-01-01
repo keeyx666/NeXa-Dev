@@ -18,7 +18,7 @@ _EVENT_MAX = 256 * 1024
 
 class LocalProvider:
     """Text-only Ollama adapter. The operator binds a cloud-disabled daemon to loopback."""
-    def __init__(self, endpoint, models, *, connect=HTTPConnection):
+    def __init__(self, endpoint, models, *, connect=HTTPConnection, timeout=80):
         match = _ENDPOINT.fullmatch(endpoint) if isinstance(endpoint, str) else None
         if not match or int(match[1]) > 65535:
             raise ValueError('Ollama endpoint must use literal IPv4 loopback and an explicit port')
@@ -26,9 +26,12 @@ class LocalProvider:
                 or any(not isinstance(m, str) or len(m) + len(LOCAL_PREFIX) > 160
                        or not _MODEL.fullmatch(m) for m in models)):
             raise ValueError('Invalid local model allowlist')
+        if type(timeout) is not int or not 1 <= timeout <= 3600:
+            raise ValueError('Invalid local provider timeout')
         self._port = int(match[1])
         self._models = frozenset(models)
         self._connect = connect
+        self._timeout = timeout
 
     @contextmanager
     def _open(self, method, path, media, body=None):
@@ -86,7 +89,7 @@ class LocalProvider:
         validate_messages(messages)
         body = json.dumps({'model': model, 'messages': messages, 'stream': True},
                           ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-        deadline = monotonic() + 80
+        deadline = monotonic() + self._timeout
         used = units = 0
         meaningful = False
         with self._open('POST', '/api/chat', 'application/x-ndjson', body) as response:
@@ -101,9 +104,12 @@ class LocalProvider:
                         or event.get('remote_host') or type(event.get('done')) is not bool):
                     raise ProviderUnavailable
                 message = event.get('message')
-                if not isinstance(message, dict) or message.get('role') != 'assistant' or message.get('tool_calls'):
+                if (not isinstance(message, dict) or message.get('role') != 'assistant'
+                        or message.get('tool_calls') or message.get('function_call')):
                     raise ProviderUnavailable
                 delta = message.get('content')
+                if delta is not None and not isinstance(delta, str):
+                    raise ProviderUnavailable
                 if not isinstance(delta, str) or (event['done'] and event.get('done_reason', 'stop') != 'stop'):
                     raise ProviderUnavailable
                 units += len(delta.encode('utf-16-le')) // 2
@@ -266,12 +272,14 @@ class OwnerModels:
             return False
 
     def _finish(self, adapter, ok, started):
+        # ProviderHealth reports milliseconds, not seconds.
+        duration_ms = (monotonic() - started) * 1000
         if ok:
             self._breaker_for(adapter).record_success()
-            self._health_for(adapter).record(ok=True, latency=monotonic() - started)
+            self._health_for(adapter).record(ok=True, latency=duration_ms)
         else:
             self._breaker_for(adapter).record_failure()
-            self._health_for(adapter).record(ok=False, latency=monotonic() - started)
+            self._health_for(adapter).record(ok=False, latency=duration_ms)
 
     def generate(self, model, messages):
         """Try each eligible adapter once. Safe: no output has been produced yet."""
@@ -287,11 +295,10 @@ class OwnerModels:
         raise ProviderUnavailable
 
     def stream(self, model, messages):
-        """Failover is only attempted before the stream is opened.
+        """Observe the real stream outcome; never replay a started request.
 
-        Once an adapter returns a stream, a later failure ends that response;
-        it is never replayed into another provider, so one request can never
-        produce two billed completions.
+        Generator-based transports do not connect until consumed. Only failures
+        raised before an adapter returns its stream can safely try a backup.
         """
         for adapter, _ in self._chain(model):
             started = monotonic()
@@ -300,8 +307,21 @@ class OwnerModels:
             except (ProviderUnavailable, ProviderRateLimited):
                 self._finish(adapter, False, started)
                 continue
-            self._finish(adapter, True, started)
-            return stream
+
+            def observed(source=stream, chosen=adapter, since=started):
+                try:
+                    yield from source
+                except Exception:
+                    self._finish(chosen, False, since)
+                    raise
+                else:
+                    self._finish(chosen, True, since)
+                finally:
+                    close = getattr(source, 'close', None)
+                    if close is not None:
+                        close()
+
+            return observed()
         raise ProviderUnavailable
 
     def diagnostics(self):

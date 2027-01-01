@@ -41,10 +41,10 @@ class BoundaryValidationTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
         self.env = {'NEXA_OWNER_SUBJECT': 'owner', 'NEXA_SESSION_SECRET': 'fixture-' * 8,
-                    'NEXA_APPROVED_MODELS': 'alpha', 'XEMARUX_API_KEY': 'fixture',
+                    'NEXA_APPROVED_MODELS': 'alpha', 'LUCIF_API_KEY': 'fixture',
                     'NEXA_JOBS_DB': str(Path(directory) / 'jobs.db'),
                     'NEXA_OWNER_POLICY': '1', 'NEXA_PUBLIC_API': '1'}
-        self.provider = self.enterContext(patch('gateway.runtime.Xemarux')).return_value
+        self.provider = self.enterContext(patch('gateway.runtime.Lucif')).return_value
         self.provider.active_models.return_value = {'alpha'}
         self.runtime = create_runtime(self.env)
         self.owner = self.runtime.verifier.issue('owner', ['owner'], ttl=600)

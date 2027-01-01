@@ -114,7 +114,9 @@ public final class ChatActivity extends Activity {
         LinearLayout nav = pane.row(pane.root);
         pane.button(nav, "Sesi chat", false, view != null && !busy, () -> chooseSession(0));
         pane.button(nav, "Gateway", false, view != null && gateway != null && !busy, this::configure);
-        pane.button(nav, "Model Lab", false, !busy, () -> startActivity(new Intent(this, MainActivity.class)));
+        pane.button(nav, getString(R.string.action_model_lab), false, !busy, () -> startActivity(new Intent(this, MainActivity.class)));
+        pane.button(nav, getString(R.string.action_owner_control), false, !busy,
+                () -> startActivity(new Intent(this, OwnerControlActivity.class)));
         pane.feedback(notice);
         if (view == null) {
             if (!busy) pane.button(pane.row(pane.root), "Muat ulang riwayat", true, true, this::reload);

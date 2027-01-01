@@ -8,4 +8,4 @@ API kebijakan default OFF (`NEXA_OWNER_POLICY=0`). Pada kegagalan koneksi setela
 
 Kini kebijakan **diterapkan pada kode public durable jobs** jika `NEXA_PUBLIC_API=1` dinyalakan secara eksplisit pada HTTP dan worker. Lihat [akses publik](public-access.md). Scope publik tidak memberi akses owner. Revisi awal menolak semua; subject/flag chat diperiksa tiap request dan model diperiksa lagi sebelum inferensi. Lampiran/workspace belum tersedia walau flag disimpan.
 
-Ini bukan bukti backend production terhubung. Login/penerbit sesi owner dan publik, DNS/TLS, deployment, rate limit per akun dan inferensi Xemarux live masih memerlukan konfigurasi serta acceptance test. Probe production adalah gate terpisah; CI lokal tidak menggantikannya.
+Ini bukan bukti backend production terhubung. Login/penerbit sesi owner dan publik, DNS/TLS, deployment, rate limit per akun dan inferensi Lucif live masih memerlukan konfigurasi serta acceptance test. Probe production adalah gate terpisah; CI lokal tidak menggantikannya.

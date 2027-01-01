@@ -1,6 +1,6 @@
 """Provider failover, breaker and backoff behaviour (no network, no secrets)."""
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from gateway.jobs import ProviderUnavailable
 from gateway.provider_router import LOCAL_PREFIX, OwnerModels
@@ -110,6 +110,35 @@ class OwnerFailoverTests(unittest.TestCase):
             list(router.stream('alpha', MESSAGES))
         backup.stream.assert_not_called()
         self.assertEqual(['delta'], emitted)
+        self.assertEqual(1, router.diagnostics()['adapters'][0]['health']['failures'])
+
+    def test_lazy_stream_observes_completion_and_records_milliseconds(self):
+        primary = adapter(['alpha'])
+        primary.stream.return_value = iter(['first', 'second'])
+        router = OwnerModels(primary)
+        with patch('gateway.provider_router.monotonic', side_effect=[5.0, 5.025]):
+            source = router.stream('alpha', MESSAGES)
+            self.assertEqual(0, router.diagnostics()['adapters'][0]['health']['attempts'])
+            self.assertEqual(['first', 'second'], list(source))
+        health = router.diagnostics()['adapters'][0]['health']
+        self.assertEqual(1, health['successes'])
+        self.assertAlmostEqual(25.0, health['latency_ms_p50'])
+
+    def test_failed_lazy_stream_trips_breaker_without_replay(self):
+        primary = adapter(['alpha'])
+        backup = adapter(['alpha'])
+        def fail():
+            yield 'partial'
+            raise ProviderUnavailable('fixture')
+        primary.stream.side_effect = lambda *_: fail()
+        router = OwnerModels(primary, fallback=[(backup, '')],
+                             breaker=lambda: CircuitBreaker(failure_threshold=1, reset_seconds=60))
+        response = router.stream('alpha', MESSAGES)
+        self.assertEqual('partial', next(response))
+        with self.assertRaises(ProviderUnavailable):
+            next(response)
+        self.assertEqual('open', router.diagnostics()['adapters'][0]['breaker']['state'])
+        backup.stream.assert_not_called()
 
     def test_local_namespace_never_uses_remote_adapter(self):
         remote = adapter(['alpha'], answer='remote')

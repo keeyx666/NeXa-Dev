@@ -66,6 +66,23 @@
     <string name="tab_controls">Kontrol</string>
     <string name="lab_compare_two">Bandingkan dua jawaban</string>
 
+    <string name="owner_unlock">Buka kontrol owner</string>
+    <string name="owner_verify">Verifikasi biometrik atau kunci layar perangkat.</string>
+    <string name="owner_needs_lock">Aktifkan kunci layar perangkat sebelum membuka kontrol owner.</string>
+    <string name="owner_denied">Verifikasi dibatalkan atau tidak tersedia. Akses tetap terkunci.</string>
+    <string name="owner_retry">Coba lagi</string>
+    <string name="tools_count">Kemampuan terencana: %1$d</string>
+    <string name="tools_denied">Sesi owner ditolak.</string>
+
+    <!-- Tool discovery: metadata only, not an executor -->
+    <string name="tools_title">Katalog Alat</string>
+    <string name="tools_note">Daftar kemampuan terencana; eksekusi alat belum tersedia.</string>
+    <string name="tools_session_hint">Sesi owner</string>
+    <string name="tools_load">Muat katalog</string>
+    <string name="tools_idle">Masukkan sesi owner untuk melihat katalog.</string>
+    <string name="tools_loading">Memuat…</string>
+    <string name="tools_unavailable">Katalog tidak tersedia. Periksa sesi dan konfigurasi server.</string>
+
     <!-- Agent engine -->
     <string name="agent_title">Agent Engine</string>
     <string name="agent_subtitle">Jalankan DAG tugas dengan retry, timeout, checkpoint, dan recovery.</string>

@@ -44,6 +44,7 @@ class OwnerBootstrapTests(unittest.TestCase):
     def test_open_directory_relative_path_and_symlink_are_rejected(self):
         public = self.root / 'public'
         public.mkdir(mode=0o755)
+        public.chmod(0o755)  # Keep this fixture public even under umask 077.
         with self.assertRaises(PermissionError):
             issue_private_owner_session(self.env, public / 'token')
         with self.assertRaises(ValueError):

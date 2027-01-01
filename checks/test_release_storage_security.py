@@ -35,23 +35,30 @@ class StorageSecurityContractTests(unittest.TestCase):
         """Owner controls must never render without platform device verification."""
         java = APP / "src/main/java/com/nexa/dev"
         access = (java / "OwnerAccess.java").read_text()
-        # The gate uses the platform prompt; the app never handles a credential.
+        gate = (java / "OwnerGate.java").read_text()
+        # New owner gate is per-activity, never persisted between launches.
+        self.assertIn("private final OwnerGate gate = new OwnerGate()", access)
+        self.assertIn("state = verified ? State.VERIFIED : State.DENIED", gate)
+        self.assertIn("attempt != generation", gate)
         self.assertIn("BiometricPrompt", access)
-        # Device credential fallback is the API-28-compatible path (minSdk 26).
-        self.assertIn("setDeviceCredentialAllowed(true)", access)
+        self.assertIn("setAllowedAuthenticators", access)
+        self.assertIn("BiometricManager.Authenticators.DEVICE_CREDENTIAL", access)
         self.assertIn("isDeviceSecure()", access)
-        # Older platforms are rejected instead of silently skipping the prompt.
-        self.assertIn("Build.VERSION.SDK_INT < Build.VERSION_CODES.R", access)
-        # No credential capture: no EditText input and no password storage.
+        # API 26-29 still require the operating system's device credential UI.
+        self.assertIn("createConfirmDeviceCredentialIntent", access)
+        self.assertIn("startActivityForResult(confirm, CONFIRM_CREDENTIAL)", access)
+        self.assertIn("result == RESULT_OK", access)
         self.assertNotIn("EditText", access)
         self.assertNotIn("InputType", access)
-        # Cancelled prompt and auth error both re-lock; unlock sets true only after success.
-        self.assertEqual(2, access.count('putBoolean("unlocked", false)'))
-        self.assertEqual(1, access.count('putBoolean("unlocked", true)'))
+        self.assertNotIn("SharedPreferences", access)
+        # A pending prompt must be invalidated even when the UI was not shown.
+        pause = access.split("void onPause()", 1)[1].split("super.onPause();", 1)[0]
+        self.assertIn("gate.lock()", pause)
+        self.assertIn("verification.cancel()", pause)
         owner = (java / "OwnerActivity.java").read_text()
-        self.assertIn("guardOrRender", owner)
-        self.assertIn("access.unlocked()", owner)
-        self.assertIn("lockOnBackground", owner)
+        self.assertIn("extends OwnerAccess", owner)
+        self.assertIn("if (!ownerVisible()) return;", owner)
+        self.assertIn("onOwnerVerified() { render(); }", owner)
 
     def test_vault_wiring(self):
         java = APP / "src/main/java/com/nexa/dev"

@@ -9,10 +9,10 @@ from unittest.mock import patch
 from uuid import uuid4
 from wsgiref.simple_server import WSGIRequestHandler, make_server
 
-from checks.test_gateway_jobs_xemarux import DONE, MESSAGES, Response, Transport, delta
+from checks.test_gateway_jobs_lucif import DONE, MESSAGES, Response, Transport, delta
 from gateway.runtime import create_runtime
 from gateway.session import SessionVerifier
-from gateway.xemarux import Xemarux
+from gateway.lucif import Lucif
 
 
 class QuietHandler(WSGIRequestHandler):
@@ -29,7 +29,7 @@ class RuntimeHttpTests(unittest.TestCase):
         folder = self.enterContext(TemporaryDirectory())
         self.env = {
             'NEXA_OWNER_SUBJECT': 'owner-account', 'NEXA_SESSION_SECRET': 'fixture-secret-' * 3,
-            'XEMARUX_API_KEY': 'fixture-key', 'NEXA_APPROVED_MODELS': 'active,missing',
+            'LUCIF_API_KEY': 'fixture-key', 'NEXA_APPROVED_MODELS': 'active,missing',
             'NEXA_JOBS_DB': str(Path(folder) / 'jobs.db'),
         }
         self.now = 1000
@@ -45,7 +45,7 @@ class RuntimeHttpTests(unittest.TestCase):
         self.owner = self.token()
 
     def open_runtime(self):
-        with patch('gateway.runtime.Xemarux', partial(Xemarux, connect=self.upstream.connect)), \
+        with patch('gateway.runtime.Lucif', partial(Lucif, connect=self.upstream.connect)), \
              patch('gateway.runtime.SessionVerifier', partial(SessionVerifier, now=lambda: self.now)):
             return create_runtime(self.env)
 
@@ -73,7 +73,8 @@ class RuntimeHttpTests(unittest.TestCase):
             self.assertEqual(401, self.request('/v1/models', unauthorized)[0])
             self.assertEqual(401, self.request('/v1/chat/completions', unauthorized, chat)[0])
         self.assertEqual([], self.upstream.calls)
-        self.upstream.responses.extend([catalog(), catalog(), Response(delta('Halo') + DONE)])
+        # A single catalog lookup now serves the catalog and immediate chat.
+        self.upstream.responses.extend([catalog(), Response(delta('Halo') + DONE)])
         code, body = self.request('/v1/models', self.owner)
         self.assertEqual(200, code)
         self.assertEqual({'data': [{'id': 'active'}], 'nexa_usage_quota': None}, json.loads(body))
@@ -82,7 +83,7 @@ class RuntimeHttpTests(unittest.TestCase):
         data, end = [line[6:] for line in body.splitlines() if line.startswith(b'data: ')]
         self.assertEqual('Halo', json.loads(data)['choices'][0]['delta']['content'])
         self.assertEqual(b'[DONE]', end)
-        self.assertEqual(3, len(self.upstream.calls))
+        self.assertEqual(['GET', 'POST'], [call[1] for call in self.upstream.calls])
 
     def test_job_survives_reopened_worker_and_renewed_owner_session(self):
         collection = '/v1/chat/jobs'

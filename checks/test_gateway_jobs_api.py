@@ -36,8 +36,10 @@ class HttpJobsTests(unittest.TestCase):
         self.item_path = self.path_prefix + '/' + self.id
         self.submission = {'id': self.id, 'model': 'fixture', 'messages': [{'role': 'user', 'content': 'Uji balasan'}]}
 
-    def request(self, method, path, *, token='fixture-a', body=None, raw=None, media='application/json'):
+    def request(self, method, path, *, token='fixture-a', body=None, raw=None, media='application/json', declared_length=None):
         headers = {'Content-Type': media}
+        if declared_length is not None:
+            headers['Content-Length'] = str(declared_length)
         if token is not None:
             headers['Authorization'] = 'Bearer ' + token
         if body is not None:
@@ -81,9 +83,13 @@ class HttpJobsTests(unittest.TestCase):
         self.assertFalse(Jobs(self.path).run_one(lambda *_: self.fail('cancelled job must not execute'), allows=self.allows))
 
     def test_invalid_payloads_are_not_dispatched(self):
-        for raw, status in ((b'{', 400), (b'\xff', 400), (b'x' * (256 * 1024 + 1), 413)):
-            with self.subTest(status=status, size=len(raw)):
-                self.assertEqual(status, self.request('POST', self.path_prefix, raw=raw)[0])
+        for raw in (b'{', b'\xff'):
+            with self.subTest(size=len(raw)):
+                self.assertEqual(400, self.request('POST', self.path_prefix, raw=raw)[0])
+        # The server rejects an oversized declared length before reading the
+        # body. Do not send 256 KiB to an already-closing HTTP socket.
+        self.assertEqual(413, self.request('POST', self.path_prefix, raw=b'',
+                                           declared_length=256 * 1024 + 1)[0])
         self.assertEqual(415, self.request('POST', self.path_prefix, body=self.submission, media='text/plain')[0])
         self.assertEqual(400, self.request('POST', self.path_prefix, body={**self.submission, 'subject': 'account-b'})[0])
         self.assertEqual(405, self.request('GET', self.path_prefix)[0])

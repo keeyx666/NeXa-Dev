@@ -1,10 +1,12 @@
 import io
 import json
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 from gateway.dev_access import ProviderRateLimited
 from gateway.jobs import ProviderUnavailable
-from gateway.xemarux import HOST, MAX_CATALOG, MAX_EVENT, Xemarux
+from gateway.lucif import CATALOG_TTL, HOST, MAX_CATALOG, MAX_EVENT, Lucif
 
 
 class Response(io.BytesIO):
@@ -50,22 +52,41 @@ DONE = b'data: [DONE]\n\n'
 MESSAGES = [{'role': 'user', 'content': 'Halo'}]
 
 
-class XemaruxTests(unittest.TestCase):
+class LucifTests(unittest.TestCase):
     def provider(self, *responses):
         self.transport = Transport(*responses)
-        return Xemarux('fixture-key', ['active', 'missing'], connect=self.transport.connect)
+        return Lucif('fixture-key', ['active', 'missing'], connect=self.transport.connect)
 
     def test_catalog_is_intersection_not_client_input(self):
         catalog = Response(b'{"data":[{"id":"active"},{"id":"unapproved"}]}', media='application/json; charset=utf-8')
         provider = self.provider(catalog)
         self.assertEqual({'active'}, provider.active_models())
         host, method, path, body, headers = self.transport.calls[0]
-        self.assertEqual(('ai.xemarux.com', 'GET', '/v1/models', None), (host, method, path, body))
+        self.assertEqual(('lucif.ai', 'GET', '/v1/models', None), (host, method, path, body))
         self.assertEqual('Bearer fixture-key', headers['Authorization'])
         self.assertTrue(catalog.closed)
         with self.assertRaises(PermissionError):
             list(provider.stream('unapproved', MESSAGES))
         self.assertEqual(1, len(self.transport.calls))
+
+    def test_catalog_cache_coalesces_requests_and_expires_closed(self):
+        now = [100.0]
+        first = Response(b'{"data":[{"id":"active"}]}', media='application/json')
+        changed = Response(b'{"data":[{"id":"missing"}]}', media='application/json')
+        provider = self.provider(first, changed)
+        with patch('gateway.lucif.monotonic', side_effect=lambda: now[0]):
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                catalogs = list(pool.map(lambda _: provider.active_models(), range(16)))
+            self.assertEqual([{'active'}] * 16, catalogs)
+            self.assertEqual(1, len(self.transport.calls))
+            now[0] += CATALOG_TTL + 0.1
+            self.assertEqual({'missing'}, provider.active_models())
+            self.assertEqual(2, len(self.transport.calls))
+            now[0] += CATALOG_TTL + 0.1
+            with self.assertRaises(ProviderUnavailable):
+                provider.active_models()  # No stale positive result when refresh fails.
+            self.assertTrue(first.closed and changed.closed)
+            self.assertEqual(3, len(self.transport.calls))
 
     def test_stream_and_durable_generation_use_the_same_contract(self):
         events = (b': ping\r\n\r\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\r\n\r\n'
@@ -121,4 +142,7 @@ class XemaruxTests(unittest.TestCase):
                 self.provider(Response(data, media='application/json')).active_models()
         for key, ids in (('', ['a']), ('x\n', ['a']), ('x', []), ('x', 'abc'), ('x', [' bad'])):
             with self.assertRaises(ValueError):
-                Xemarux(key, ids)
+                Lucif(key, ids)
+        for host in ('', 'evil.example', 'lucif.ai:443', 'lucif.ai.evil.example'):
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                Lucif('fixture-key', ['active'], host=host)

@@ -1,6 +1,5 @@
 package com.nexa.dev;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -20,11 +19,10 @@ import java.text.DateFormat;
 import java.util.Date;
 
 /** Local drafts and explicitly selected controls for the owner gateway. */
-public final class OwnerActivity extends Activity {
+public final class OwnerActivity extends OwnerAccess {
     private static final int BG = 0xff101317, SURFACE = 0xff191f26, LINE = 0xff34424a;
     private static final int TEXT = 0xfff3f6f7, MUTED = 0xffb1bcc6, MINT = 0xff79e5c2, WARN = 0xffffbc93;
     private SharedPreferences preferences;
-    private OwnerAccess access;
     private AlertDialog gatewayDialog;
     private int page;
     private String notice = "";
@@ -32,36 +30,22 @@ public final class OwnerActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         preferences = getSharedPreferences("owner_console", MODE_PRIVATE);
-        access = OwnerAccess.of(this);
         if (state != null) page = Math.max(0, Math.min(3, state.getInt("page", 0)));
-        guardOrRender();
     }
 
-    /** Renders owner controls only after the platform verifies the device owner. */
-    private void guardOrRender() {
-        if (access.unlocked()) {
-            render();
-            return;
+    @Override protected void onOwnerVerified() { render(); }
+
+    @Override protected void onOwnerLocked() {
+        notice = "";
+        if (gatewayDialog != null) {
+            gatewayDialog.dismiss();
+            gatewayDialog = null;
         }
-        access.unlock(this::render);
-    }
-
-    @Override protected void onPause() {
-        access.lockOnBackground();
-        super.onPause();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("page", page);
         super.onSaveInstanceState(state);
-    }
-
-    @Override protected void onStop() {
-        if (gatewayDialog != null) {
-            gatewayDialog.dismiss();
-            gatewayDialog = null;
-        }
-        super.onStop();
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -82,14 +66,15 @@ public final class OwnerActivity extends Activity {
     }
 
     private void render() {
+        if (!ownerVisible()) return;
         LinearLayout root = layout(false); root.setBackgroundColor(BG);
         root.setOnApplyWindowInsetsListener((v, insets) -> { v.setPadding(insets.getSystemWindowInsetLeft() + dp(18), insets.getSystemWindowInsetTop() + dp(8), insets.getSystemWindowInsetRight() + dp(18), insets.getSystemWindowInsetBottom() + dp(8)); return insets; });
         heading(root, "NeXa Dev", 24);
         text(root, "OWNER CONSOLE", 13, MINT);
         if (!notice.isEmpty()) { TextView n = text(root, notice, 14, WARN); n.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); }
         LinearLayout actions = layout(true); root.addView(actions, new LinearLayout.LayoutParams(-1, -2));
-        Button chat = new Button(this); chat.setAllCaps(false); chat.setText("Chat"); chat.setTextColor(TEXT); chat.setBackground(shape(SURFACE, 12, LINE)); chat.setOnClickListener(v -> finish()); actions.addView(chat, new LinearLayout.LayoutParams(0, -2, 1));
-        Button lab = new Button(this); lab.setAllCaps(false); lab.setText("Model Lab"); lab.setTextColor(TEXT); lab.setBackground(shape(SURFACE, 12, LINE)); lab.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class))); LinearLayout.LayoutParams labLp = new LinearLayout.LayoutParams(0, -2, 1); labLp.setMargins(dp(8), 0, 0, 0); actions.addView(lab, labLp);
+        Button chat = new Button(this); chat.setAllCaps(false); chat.setText(R.string.nav_back); chat.setTextColor(TEXT); chat.setBackground(shape(SURFACE, 12, LINE)); chat.setOnClickListener(v -> finish()); actions.addView(chat, new LinearLayout.LayoutParams(0, -2, 1));
+        Button lab = new Button(this); lab.setAllCaps(false); lab.setText(R.string.action_model_lab); lab.setTextColor(TEXT); lab.setBackground(shape(SURFACE, 12, LINE)); lab.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class))); LinearLayout.LayoutParams labLp = new LinearLayout.LayoutParams(0, -2, 1); labLp.setMargins(dp(8), 0, 0, 0); actions.addView(lab, labLp);
         Button control = new Button(this); control.setAllCaps(false); control.setText(getString(R.string.action_owner_control)); control.setTextColor(TEXT); control.setBackground(shape(SURFACE, 12, LINE)); control.setOnClickListener(v -> startActivity(new Intent(this, OwnerControlActivity.class))); LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(0, -2, 1); controlLp.setMargins(dp(8), 0, 0, 0); actions.addView(control, controlLp);
         ScrollView scroll = new ScrollView(this); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); LinearLayout body = layout(false); body.setPadding(0, dp(12), 0, dp(20)); scroll.addView(body);
         String[] pages = {"Overview", "Catalog", "Feature flags", "Audit trail"};
@@ -108,6 +93,7 @@ public final class OwnerActivity extends Activity {
     private void overview(LinearLayout body) {
         card(body, "Batas kontrol", "Kebijakan server dikelola terpisah dari draft lokal dan tidak mengaktifkan inferensi publik.", WARN);
         button(body, "Kelola kebijakan server", true, () -> gatewayDialog = OwnerPolicyDialog.open(this));
+        button(body, getString(R.string.tools_title), false, () -> startActivity(new Intent(this, ToolDiscoveryActivity.class)));
         card(body, "Gateway", "Katalog dapat dibaca dengan sesi owner. Kredensial provider tidak dimasukkan ke APK.", MINT);
         card(body, "Model Lab", "Perbandingan fixture offline dapat diulang. Hasil sintetis bukan penilaian model produksi.", MINT);
         card(body, "State lokal", "Draft fitur dan audit tersimpan di perangkat. Menghapus data aplikasi menghapus keduanya.", MUTED);

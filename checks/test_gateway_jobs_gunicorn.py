@@ -18,7 +18,7 @@ class GunicornEntrypointTests(unittest.TestCase):
                 port = reservation.getsockname()[1]
             env = {**os.environ, 'NEXA_OWNER_SUBJECT': 'fixture-owner',
                    'NEXA_SESSION_SECRET': 'fixture-local-session-' * 3,
-                   'NEXA_APPROVED_MODELS': 'fixture-model', 'XEMARUX_API_KEY': 'fixture-unused',
+                   'NEXA_APPROVED_MODELS': 'fixture-model', 'LUCIF_API_KEY': 'fixture-unused',
                    'NEXA_JOBS_DB': str(Path(folder) / 'jobs.db'), 'NEXA_OWNER_POLICY': '0', 'NEXA_PUBLIC_API': '0'}
             process = subprocess.Popen(['gunicorn', '--config', 'deploy/gunicorn.conf.py',
                         '--bind', f'127.0.0.1:{port}', 'gateway.runtime:create_application()'],

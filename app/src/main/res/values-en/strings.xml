@@ -65,6 +65,23 @@
     <string name="tab_controls">Controls</string>
     <string name="lab_compare_two">Compare two answers</string>
 
+    <string name="owner_unlock">Unlock owner controls</string>
+    <string name="owner_verify">Verify with biometrics or your device screen lock.</string>
+    <string name="owner_needs_lock">Set up a screen lock before opening owner controls.</string>
+    <string name="owner_denied">Verification cancelled or unavailable. Access remains locked.</string>
+    <string name="owner_retry">Try again</string>
+    <string name="tools_count">Planned capabilities: %1$d</string>
+    <string name="tools_denied">Owner session rejected.</string>
+
+    <!-- Tool discovery: metadata only, not an executor -->
+    <string name="tools_title">Tool Catalog</string>
+    <string name="tools_note">Planned capabilities; tool execution is not available yet.</string>
+    <string name="tools_session_hint">Owner session</string>
+    <string name="tools_load">Load catalog</string>
+    <string name="tools_idle">Enter an owner session to view the catalog.</string>
+    <string name="tools_loading">Loading…</string>
+    <string name="tools_unavailable">Catalog unavailable. Check your session and server configuration.</string>
+
     <!-- Agent engine -->
     <string name="agent_title">Agent Engine</string>
     <string name="agent_subtitle">Run a task DAG with retry, timeout, checkpoint, and recovery.</string>

@@ -7,7 +7,7 @@ import unittest
 from uuid import uuid4
 
 from gateway.jobs import Jobs
-from gateway.operations import backup_jobs, with_health
+from gateway.operations import _queue_state, backup_jobs, staged_snapshot, with_health
 
 
 class OperationsTests(unittest.TestCase):
@@ -30,6 +30,35 @@ class OperationsTests(unittest.TestCase):
         body = b''.join(app({'PATH_INFO': path, 'REQUEST_METHOD': method},
                             lambda status, headers: head.extend((status, dict(headers)))))
         return head[0], head[1], body
+
+    def test_snapshot_publish_never_clobbers_a_concurrent_destination(self):
+        destination = self.root / 'race.db'
+        with self.assertRaises(FileExistsError):
+            with staged_snapshot(self.source, destination) as staged:
+                self.assertEqual(destination.parent, staged.parent)
+                self.assertFalse(destination.exists())
+                destination.write_bytes(b'concurrent writer')
+        self.assertEqual(b'concurrent writer', destination.read_bytes())
+        self.assertFalse(staged.exists())
+
+    def test_rejected_snapshot_is_not_published(self):
+        destination = self.root / 'rejected.db'
+        with self.assertRaisesRegex(ValueError, 'validation'):
+            with staged_snapshot(self.source, destination) as staged:
+                raise ValueError('validation')
+        self.assertFalse(staged.exists())
+        self.assertFalse(destination.exists())
+
+    def test_stuck_metrics_compare_leases_against_wall_clock(self):
+        from time import time
+        for seconds in (-600, 600):
+            job_id = str(uuid4())
+            self.jobs.create('owner', job_id, 'fixture', [{'role': 'user', 'content': 'text'}],
+                             allows=lambda *_: True)
+            with self.jobs.transaction() as db:
+                db.execute("UPDATE jobs SET status='running', deadline=? WHERE id=?", (time() + seconds, job_id))
+        counts = _queue_state(self.source)
+        self.assertEqual((2, 1), (counts['running'], counts['stuck']))
 
     def test_probe_only_exposes_local_state_and_preserves_auth(self):
         status, headers, body = self.request('/readyz')

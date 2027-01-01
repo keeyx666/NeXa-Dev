@@ -13,9 +13,9 @@ class McpTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         self.env = {'NEXA_OWNER_SUBJECT': 'owner', 'NEXA_SESSION_SECRET': 'fixture-secret-' * 3,
-                    'NEXA_APPROVED_MODELS': 'alpha', 'XEMARUX_API_KEY': 'fixture-unused',
+                    'NEXA_APPROVED_MODELS': 'alpha', 'LUCIF_API_KEY': 'fixture-unused',
                     'NEXA_JOBS_DB': str(root / 'jobs.db'), 'NEXA_MCP_READONLY': '1'}
-        self.provider = self.enterContext(patch('gateway.runtime.Xemarux')).return_value
+        self.provider = self.enterContext(patch('gateway.runtime.Lucif')).return_value
         self.runtime = create_runtime(self.env)
         self.token = self.runtime.verifier.issue('owner', ['owner'], ttl=600)
 

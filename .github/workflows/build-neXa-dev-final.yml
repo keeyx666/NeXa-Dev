@@ -26,8 +26,8 @@ jobs:
       - name: Ensure compile SDK 36 (target and minimum API unchanged)
         run: |
           if [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then sdkmanager "platforms;android-36"; fi
-      - name: Lint and build debug APK
-        run: gradle --no-daemon :app:lintDebug :app:assembleDebug
+      - name: Test, lint and build debug APK
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - name: Verify debug package and signature
         run: |
           set -euo pipefail

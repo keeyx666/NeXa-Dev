@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import sqlite3
 from tempfile import mkstemp
-from time import monotonic
+from time import monotonic, time
 
 import json
 
@@ -97,14 +97,20 @@ def _queue_state(database):
             counts['active'] = counts['queued'] + counts['running']
             counts['stuck'] = db.execute(
                 "SELECT COUNT(*) FROM jobs WHERE status='running' AND deadline IS NOT NULL "
-                "AND deadline <= ?", (monotonic(),)).fetchone()[0]
+                "AND deadline <= ?", (time(),)).fetchone()[0]
             return counts
     except (OSError, sqlite3.Error):
         return {'error': 'jobs_unavailable'}
 
 
-def backup_jobs(source, destination):
-    """Copy a live SQLite snapshot to a new, private file. Intended for Linux hosts."""
+@contextmanager
+def staged_snapshot(source, destination):
+    """Prepare and publish a new private snapshot only after its caller succeeds.
+
+    The staging file and destination share one private directory. Publishing
+    with link() is atomic and fails if another writer wins the destination;
+    no link into a temporary subdirectory must survive that directory's removal.
+    """
     source, destination = Path(source), Path(destination)
     if not source.is_absolute() or not destination.is_absolute():
         raise ValueError('Use absolute paths for database and backup')
@@ -130,6 +136,7 @@ def backup_jobs(source, destination):
             if snapshot.execute('PRAGMA quick_check(1)').fetchall() != [('ok',)]:
                 raise sqlite3.DatabaseError('Backup integrity check failed')
             _probe(snapshot)
+        yield temporary
         with temporary.open('rb') as handle:
             os.fsync(handle.fileno())
         os.link(temporary, destination)
@@ -141,6 +148,12 @@ def backup_jobs(source, destination):
             os.close(directory)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def backup_jobs(source, destination):
+    """Copy a live SQLite snapshot to a new, private file."""
+    with staged_snapshot(source, destination):
+        pass
 
 
 def main():

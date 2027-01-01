@@ -17,9 +17,9 @@ class OwnerPolicyTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.env = {'NEXA_OWNER_SUBJECT': 'operator', 'NEXA_SESSION_SECRET': secrets.token_hex(32),
-                    'NEXA_APPROVED_MODELS': 'alpha,beta', 'XEMARUX_API_KEY': 'fixture-only',
+                    'NEXA_APPROVED_MODELS': 'alpha,beta', 'LUCIF_API_KEY': 'fixture-only',
                     'NEXA_JOBS_DB': str(Path(directory.name) / 'test.db'), 'NEXA_OWNER_POLICY': '1'}
-        provider = patch('gateway.runtime.Xemarux')
+        provider = patch('gateway.runtime.Lucif')
         self.adapter = provider.start().return_value
         self.addCleanup(provider.stop)
         self.runtime = create_runtime(self.env)

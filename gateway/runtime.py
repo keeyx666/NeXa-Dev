@@ -13,14 +13,14 @@ from .revocation import SessionRevocations
 from .revocation_api import with_session_revocation
 from .session import SessionVerifier
 from .worker_health import WorkerHeartbeat
-from .xemarux import Xemarux
+from .lucif import Lucif
 
 
 class GatewayRuntime:
     def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
                  public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False,
                  local_provider=None, model_tiers=None, rate_limit_per_minute=0,
-                 control_modules=False):
+                 control_modules=False, tools_enabled=False):
         if provider is None and local_provider is None:
             raise ValueError('At least one provider is required')
         if public_enabled and (provider is None or policy_models is None):
@@ -98,6 +98,11 @@ class GatewayRuntime:
             from .feature_flags import with_feature_flags
             app = with_feature_flags(app, self.feature_flags,
                                      authorize=self._authenticate_owner)
+        if tools_enabled:
+            from .tools import TOOLS, UnifiedToolRegistry
+            from .tools_api import with_tool_registry
+            app = with_tool_registry(app, authorize=self._authenticate_owner,
+                                     registry=UnifiedToolRegistry(TOOLS))
         from .chat_jobs_api import _BEARER
         from .dev_access import _reply
 
@@ -233,9 +238,12 @@ def create_runtime(environ=None):
     control = environ.get('NEXA_CONTROL_MODULES', '0')
     if control not in ('0', '1'):
         raise RuntimeError('NEXA_CONTROL_MODULES must be 0 or 1')
-    remote = environ.get('NEXA_REMOTE_PROVIDER', 'xemarux')
-    if remote not in ('xemarux', 'off'):
-        raise RuntimeError('NEXA_REMOTE_PROVIDER must be xemarux or off')
+    tools = environ.get('NEXA_TOOLS', '0')
+    if tools not in ('0', '1'):
+        raise RuntimeError('NEXA_TOOLS must be 0 or 1')
+    remote = environ.get('NEXA_REMOTE_PROVIDER', 'lucif')
+    if remote not in ('lucif', 'off'):
+        raise RuntimeError('NEXA_REMOTE_PROVIDER must be lucif or off')
     local = None
     local_endpoint = environ.get('NEXA_LOCAL_PROVIDER_URL')
     local_models = environ.get('NEXA_LOCAL_MODELS')
@@ -255,7 +263,8 @@ def create_runtime(environ=None):
         models = _approved(_required(environ, 'NEXA_APPROVED_MODELS'), 'NEXA_APPROVED_MODELS')
         if any(model.startswith(LOCAL_PREFIX) for model in models):
             raise RuntimeError('NEXA_APPROVED_MODELS cannot use the owner-local namespace')
-        provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
+        provider = Lucif(_required(environ, 'LUCIF_API_KEY'), models,
+                         host=environ.get('NEXA_PROVIDER_HOST', 'lucif.ai'))
     max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
     tiers = _tiers(environ.get('NEXA_MODEL_TIERS'))
     return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,
@@ -265,7 +274,7 @@ def create_runtime(environ=None):
                           worker_max_age=worker_max_age, mcp_enabled=mcp == '1',
                           local_provider=local, model_tiers=tiers,
                           rate_limit_per_minute=rate_limit,
-                          control_modules=control == '1')
+                          control_modules=control == '1', tools_enabled=tools == '1')
 
 
 def create_application():

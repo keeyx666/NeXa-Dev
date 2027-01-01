@@ -96,7 +96,7 @@ class WorkerHealthTests(unittest.TestCase):
     def test_configuration_fail_closed(self):
         for flag in ('yes', '', 'true'):
             env = {'NEXA_OWNER_SUBJECT': 'owner', 'NEXA_SESSION_SECRET': 's' * 32,
-                   'NEXA_APPROVED_MODELS': 'fixture', 'XEMARUX_API_KEY': 'fixture-only',
+                   'NEXA_APPROVED_MODELS': 'fixture', 'LUCIF_API_KEY': 'fixture-only',
                    'NEXA_JOBS_DB': str(self.jobs.path), 'NEXA_WORKER_REQUIRED': flag}
             with self.assertRaisesRegex(RuntimeError, 'NEXA_WORKER_REQUIRED'):
                 create_runtime(env)

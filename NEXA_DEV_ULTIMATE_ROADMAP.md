@@ -29,8 +29,8 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 - [Rebuild verification](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677445) sukses. [Durable job checks](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677432) sukses. [Emulator smoke](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677427) masih berlangsung saat roadmap ditulis; cek lagi.
 - [Release run](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677428) **gagal gate**: build release sukses dan runtime API 26 sukses, tetapi [runtime API 35](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677428/job/163863385687) gagal menemukan elemen UI 'NeXa Dev' (dump UI kosong). Jangan asumsikan penyebabnya sebelum memeriksa diagnostic/logcat. **Prioritas berikutnya: investigasi dan perbaiki smoke/release API 35 tanpa melemahkan enkripsi atau gate.**
 - Setup signing Termux sudah dipush pada `8a2c8a0984e55525e3eca86f1c938bae89e0b0c9`. Provisioning keystore asli/Secrets harus dilakukan oleh owner secara privat sesuai dokumentasi; belum ada bukti signed distribution selesai. Jangan generate pengganti jika key asli sudah ada.
-- [Production gate](https://github.com/keeyx666/NeXa-Dev/actions/runs/52915659446) terakhir gagal `dns_resolution_failed`; DNS/TLS, anonymous denial, owner session, Xemarux live, recovery hosting masih harus diverifikasi. Jangan menyatakan backend 100% aman.
-- Gateway sekarang mendukung teks dan SSE/durable jobs. Owner tidak dikenai kuota internal (`nexa_usage_quota: null`), tetapi tetap tunduk pada batas provider serta batas keamanan teknis. Maksimum 200 pesan per request, anggaran konteks app sekitar 245.000 byte, request body terbatas. Tidak ada dukungan vision/image generation yang sudah terbukti. Xemarux adalah satu-satunya adapter aktif; jangan menjanjikan failover sebelum provider pengganti diotorisasi dan diuji.
+- [Production gate](https://github.com/keeyx666/NeXa-Dev/actions/runs/52915659446) terakhir gagal `dns_resolution_failed`; DNS/TLS, anonymous denial, owner session, Lucif live, recovery hosting masih harus diverifikasi. Jangan menyatakan backend 100% aman.
+- Gateway sekarang mendukung teks dan SSE/durable jobs. Owner tidak dikenai kuota internal (`nexa_usage_quota: null`), tetapi tetap tunduk pada batas provider serta batas keamanan teknis. Maksimum 200 pesan per request, anggaran konteks app sekitar 245.000 byte, request body terbatas. Tidak ada dukungan vision/image generation yang sudah terbukti. Lucif adalah satu-satunya adapter aktif; jangan menjanjikan failover sebelum provider pengganti diotorisasi dan diuji.
 
 ## Batch 1 — Security & Stability (kerjakan dahulu)
 
@@ -45,7 +45,7 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 
 ## Batch 2 — AI Core, Multi-Provider & Smart Routing
 
-- [ ] Multi-Provider Engine dengan adapter Xemarux dan provider lain yang resmi diotorisasi; konfigurasi sebagai owner.
+- [ ] Satu provider aktif: adapter Lucif (`lucif.ai`) plus provider lokal Ollama-compatible (`nexa-local/`); Multi-Provider Engine dihentikan sebagai kebijakan keamanan.
 - [ ] Tambah, hapus, aktif/nonaktif provider dan model; daftar capability sebenarnya, katalog server, health check dan model availability.
 - [ ] Smart Model Router sesuai tugas, modality, capability, context budget dan preferensi owner.
 - [ ] Auto Failover, circuit breaker, timeout, backoff, graceful degradation; failover hanya melalui provider cadangan yang sudah diotorisasi, kompatibel dan aktif, tanpa replay ambigu/duplikasi tagihan atau output palsu.

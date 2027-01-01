@@ -32,7 +32,7 @@ class ProviderRuntimeTests(unittest.TestCase):
         self.env = {'NEXA_OWNER_SUBJECT': 'owner', 'NEXA_SESSION_SECRET': 'fixture-only-' * 4,
                     'NEXA_JOBS_DB': str(Path(root) / 'jobs.db'),
                     'NEXA_LOCAL_PROVIDER_URL': 'http://127.0.0.1:11434', 'NEXA_LOCAL_MODELS': 'owner-a'}
-        self.remote = self.enterContext(patch('gateway.runtime.Xemarux'))
+        self.remote = self.enterContext(patch('gateway.runtime.Lucif'))
         self.local = self.enterContext(patch('gateway.runtime.LocalProvider')).return_value
         self.local.active_models.return_value = {'owner-a'}
 
@@ -61,7 +61,7 @@ class ProviderRuntimeTests(unittest.TestCase):
 
     def test_public_catalog_never_calls_the_local_daemon(self):
         self.remote.return_value.active_models.return_value = {'remote-a'}
-        runtime = create_runtime({**self.env, 'XEMARUX_API_KEY': 'fixture-only',
+        runtime = create_runtime({**self.env, 'LUCIF_API_KEY': 'fixture-only',
                                   'NEXA_APPROVED_MODELS': 'remote-a',
                                   'NEXA_OWNER_POLICY': '1', 'NEXA_PUBLIC_API': '1'})
         policy = {'models': ['remote-a'], 'subjects': ['guest'],
@@ -84,7 +84,7 @@ class ProviderRuntimeTests(unittest.TestCase):
         for overrides in ({'NEXA_REMOTE_PROVIDER': 'unknown'},
                           {'NEXA_REMOTE_PROVIDER': 'off', 'NEXA_OWNER_POLICY': '1'},
                           {'NEXA_REMOTE_PROVIDER': 'off', 'NEXA_OWNER_POLICY': '1', 'NEXA_PUBLIC_API': '1'},
-                          {'NEXA_APPROVED_MODELS': MODEL, 'XEMARUX_API_KEY': 'fixture-only'}):
+                          {'NEXA_APPROVED_MODELS': MODEL, 'LUCIF_API_KEY': 'fixture-only'}):
             with self.subTest(overrides=overrides), self.assertRaises(RuntimeError):
                 create_runtime({**self.env, **overrides})
         with self.assertRaises(RuntimeError):

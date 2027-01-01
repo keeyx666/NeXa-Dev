@@ -14,10 +14,10 @@ class PublicAccessTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
         self.env = {'NEXA_OWNER_SUBJECT': 'owner', 'NEXA_SESSION_SECRET': 'fixture-secret-' * 4,
-                    'NEXA_APPROVED_MODELS': 'alpha,beta', 'XEMARUX_API_KEY': 'fixture',
+                    'NEXA_APPROVED_MODELS': 'alpha,beta', 'LUCIF_API_KEY': 'fixture',
                     'NEXA_JOBS_DB': str(Path(directory) / 'jobs.db'),
                     'NEXA_OWNER_POLICY': '1', 'NEXA_PUBLIC_API': '1'}
-        self.provider = self.enterContext(patch('gateway.runtime.Xemarux')).return_value
+        self.provider = self.enterContext(patch('gateway.runtime.Lucif')).return_value
         self.provider.active_models.return_value = {'alpha', 'beta'}
         self.provider.generate.return_value = 'fixture result'
         self.runtime = create_runtime(self.env)

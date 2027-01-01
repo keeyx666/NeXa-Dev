@@ -4,12 +4,10 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
-import shutil
 import sqlite3
-from tempfile import mkdtemp
 import time
 
-from .operations import backup_jobs
+from .operations import staged_snapshot
 
 
 def stage_restore(source, destination):
@@ -18,14 +16,7 @@ def stage_restore(source, destination):
         raise ValueError('Use absolute private paths')
     if source.is_symlink() or not source.is_file() or source.stat().st_mode & 0o077:
         raise PermissionError('Only trusted, private backup files may be restored')
-    if destination.parent.stat().st_mode & 0o077:
-        raise PermissionError('Recovery directory must be private')
-    if os.path.lexists(destination):
-        raise FileExistsError('Recovery destination already exists')
-    directory = Path(mkdtemp(prefix='.nexa-restore-', dir=destination.parent))
-    candidate = directory / 'candidate.db'
-    try:
-        backup_jobs(source, candidate)
+    with staged_snapshot(source, destination) as candidate:
         with closing(sqlite3.connect(candidate)) as db:
             db.execute('PRAGMA trusted_schema=OFF')
             if db.execute('PRAGMA quick_check(1)').fetchall() != [('ok',)]:
@@ -53,17 +44,7 @@ def stage_restore(source, destination):
                 raise sqlite3.DatabaseError('Recovery copy must be standalone')
             if db.execute('PRAGMA quick_check(1)').fetchall() != [('ok',)]:
                 raise sqlite3.DatabaseError('Recovery integrity check failed')
-        with candidate.open('rb') as handle:
-            os.fsync(handle.fileno())
-        os.link(candidate, destination)
-        parent = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(parent)
-        finally:
-            os.close(parent)
-        return {'quarantined_jobs': changed, 'public_policy_reset': policy_reset}
-    finally:
-        shutil.rmtree(directory)
+    return {'quarantined_jobs': changed, 'public_policy_reset': policy_reset}
 
 
 def main():

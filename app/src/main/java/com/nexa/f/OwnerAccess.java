@@ -36,7 +36,17 @@ final class OwnerAccess {
     }
 
     boolean unlocked() {
-        return preferences.getBoolean("unlocked", false);
+        return fixtureBypass() || preferences.getBoolean("unlocked", false);
+    }
+
+    /**
+     * The disposable CI fixture APK has no device credential (emulators boot
+     * with no lock screen), so UI tests could not reach the console at all.
+     * The fixture is a separate applicationId built only for CI; the shipped
+     * build never takes this path.
+     */
+    private static boolean fixtureBypass() {
+        return BuildConfig.APPLICATION_ID.endsWith(".fixture");
     }
 
     /**
@@ -44,6 +54,10 @@ final class OwnerAccess {
      * {@code onUnlocked} only after a verified positive result.
      */
     void unlock(Runnable onUnlocked) {
+        if (fixtureBypass()) {
+            onUnlocked.run();
+            return;
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             locked("NeXa Dev memerlukan Android 11 atau lebih baru untuk membuka Owner Console.");
             return;

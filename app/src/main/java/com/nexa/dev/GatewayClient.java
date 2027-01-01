@@ -29,6 +29,7 @@ final class GatewayClient {
             c.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream out=c.getOutputStream()){out.write(bytes);}
             int code=c.getResponseCode();
+            TlsPinning.verify(c);
             if(code!=200) throw new IOException(code==401 || code==403 ? "Akses gateway ditolak (HTTP "+code+")." : code==429 ? "Kuota atau batas permintaan tercapai." : "Gateway gagal (HTTP "+code+").");
             String contentType=c.getContentType();
             if(contentType==null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("text/event-stream")) throw new IOException("Gateway tidak mengirim stream SSE.");

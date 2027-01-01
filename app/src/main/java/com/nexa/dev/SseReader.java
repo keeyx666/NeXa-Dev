@@ -9,7 +9,7 @@ import org.json.JSONObject;
 final class SseReader {
     private SseReader() {}
     static void read(BufferedReader reader, GatewayClient.Listener listener, BooleanSupplier cancelled) throws Exception {
-        read(reader, listener, cancelled, 0, new int[]{0});
+        read(reader, listener, cancelled, 0, new int[]{0}, null);
     }
 
     /**
@@ -19,6 +19,11 @@ final class SseReader {
      */
     static void read(BufferedReader reader, GatewayClient.Listener listener, BooleanSupplier cancelled,
                      int startChars, int[] consumed) throws Exception {
+        read(reader, listener, cancelled, startChars, consumed, null);
+    }
+
+    static void read(BufferedReader reader, GatewayClient.Listener listener, BooleanSupplier cancelled,
+                     int startChars, int[] consumed, GatewayClient.ToolListener tools) throws Exception {
         String line;
         StringBuilder data=new StringBuilder();
         int chars=startChars;
@@ -34,6 +39,12 @@ final class SseReader {
                 if(event.equals("[DONE]")){if(chars==0)throw new IOException("Respons kosong");return;}
                 JSONObject obj=new JSONObject(event);
                 if(obj.has("error"))throw new IOException("Gateway melaporkan kesalahan stream");
+                JSONObject activity=obj.optJSONObject("nexa_tool");
+                if(activity!=null){
+                    String name=activity.optString("name",""), status=activity.optString("status","");
+                    if(tools!=null && !name.isEmpty() && name.length()<=64 && status.length()<=16) tools.tool(name,status);
+                    continue;
+                }
                 JSONArray choices=obj.optJSONArray("choices");
                 if(choices==null || choices.length()==0)continue;
                 JSONObject delta=choices.getJSONObject(0).optJSONObject("delta");

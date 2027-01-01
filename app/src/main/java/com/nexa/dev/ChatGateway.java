@@ -22,8 +22,8 @@ final class ChatGateway {
 
     ChatGateway(SharedPreferences prefs) {
         this.prefs = prefs;
-        String savedModel = prefs.getString("model", "lucif");
-        model = savedModel == null || savedModel.isEmpty() ? "lucif" : savedModel;
+        String savedModel = prefs.getString("model", "local/qwen2.5-coder-14b-instruct");
+        model = savedModel == null || savedModel.isEmpty() ? "local/qwen2.5-coder-14b-instruct" : savedModel;
         durable = prefs.getBoolean("durable_jobs", false);
     }
 
@@ -34,7 +34,7 @@ final class ChatGateway {
         form.setPadding(pane.dp(20), pane.dp(8), pane.dp(20), pane.dp(8));
         pane.text(form, "api.hainexa.com", 15, ChatPane.MINT);
         pane.text(form, "Pengiriman menyertakan konteks sesi ini, termasuk pesan offline. Gunakan sesi baru bila tidak ingin menyertakannya.", 14, ChatPane.TEXT);
-        pane.text(form, "Batas provider tidak bisa dilewati. Jika model remote sedang dibatasi, pilih nexa-local/<nama-model> hanya bila Ollama lokal sudah diaktifkan di gateway.", 14, ChatPane.TEXT);
+        pane.text(form, "Model lokal llama.cpp berjalan lewat router OpenAI-compatible di gateway. Pilih local/<nama-model> hanya jika router llama.cpp aktif.", 14, ChatPane.TEXT);
         EditText modelInput = new EditText(pane.host);
         modelInput.setSingleLine(true);
         modelInput.setHint("ID model untuk pesan baru");
@@ -103,6 +103,11 @@ final class ChatGateway {
 
         void stream(String token, String model, JSONArray messages, Consumer<String> partial,
                     Consumer<ChatJobFlow.Outcome> done) {
+            stream(token, model, messages, partial, null, done);
+        }
+
+        void stream(String token, String model, JSONArray messages, Consumer<String> partial,
+                    Consumer<String> tool, Consumer<ChatJobFlow.Outcome> done) {
             start(() -> {
                 StringBuilder text = new StringBuilder();
                 long[] last = {0};
@@ -117,7 +122,7 @@ final class ChatGateway {
                             String value = text.toString();
                             ui.post(() -> partial.accept(value));
                         }
-                    });
+                    }, tool == null ? null : (name, status) -> ui.post(() -> tool.accept(name + " " + status)));
                     result = new ChatJobFlow.Outcome("complete", text.toString(), "Balasan tersimpan.", false);
                 } catch (Exception failure) {
                     result = new ChatJobFlow.Outcome("error", text.toString(),

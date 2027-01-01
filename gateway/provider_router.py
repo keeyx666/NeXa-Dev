@@ -10,28 +10,64 @@ from .jobs import ProviderUnavailable
 from .resilience import CircuitBreaker, ProviderHealth, backoff_delay
 from .validation import strict_json, valid_model, validate_messages
 
-LOCAL_PREFIX = 'nexa-local/'
-_ENDPOINT = re.compile(r'http://127\.0\.0\.1:([1-9][0-9]{0,4})/?')
+# Owner-local models are served by a loopback llama.cpp OpenAI-compatible server.
+LOCAL_PREFIX = 'local/'
+_ENDPOINT = re.compile(r'http://127\.0\.0\.1:([1-9][0-9]{0,4})(/v1)?/?\Z')
 _MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*){0,2}(?::[A-Za-z0-9][A-Za-z0-9_.-]*)?')
 _EVENT_MAX = 256 * 1024
+_MAX_CATALOG = 1024 * 1024
+_MAX_STREAM = 4 * 1024 * 1024
 
 
-class LocalProvider:
-    """Text-only Ollama adapter. The operator binds a cloud-disabled daemon to loopback."""
-    def __init__(self, endpoint, models, *, connect=HTTPConnection, timeout=80):
+def _sse_events(response, deadline):
+    data = []
+    total = size = 0
+    while True:
+        if monotonic() >= deadline:
+            raise ProviderUnavailable
+        line = response.readline(_EVENT_MAX + 1)
+        total += len(line)
+        if not line or len(line) > _EVENT_MAX or total > _MAX_STREAM:
+            raise ProviderUnavailable
+        line = line.rstrip(b'\r\n')
+        if not line:
+            if data:
+                yield b'\n'.join(data).decode('utf-8')
+                data.clear()
+                size = 0
+            continue
+        field, _, value = line.partition(b':')
+        if value.startswith(b' '):
+            value = value[1:]
+        if field == b'event' and value == b'error':
+            raise ProviderUnavailable
+        if field == b'data':
+            size += len(value) + 1
+            if size > _EVENT_MAX:
+                raise ProviderUnavailable
+            data.append(value)
+
+
+class LlamaLocalProvider:
+    """Owner-local OpenAI-compatible llama.cpp router; no Ollama dependency."""
+    def __init__(self, endpoint, models, *, connect=HTTPConnection, timeout=180):
         match = _ENDPOINT.fullmatch(endpoint) if isinstance(endpoint, str) else None
         if not match or int(match[1]) > 65535:
-            raise ValueError('Ollama endpoint must use literal IPv4 loopback and an explicit port')
+            raise ValueError('llama.cpp endpoint must use literal IPv4 loopback and an explicit port')
         if (not isinstance(models, (list, tuple, set, frozenset)) or not 1 <= len(models) <= 128
                 or any(not isinstance(m, str) or len(m) + len(LOCAL_PREFIX) > 160
                        or not _MODEL.fullmatch(m) for m in models)):
-            raise ValueError('Invalid local model allowlist')
+            raise ValueError('Invalid llama.cpp model allowlist')
         if type(timeout) is not int or not 1 <= timeout <= 3600:
-            raise ValueError('Invalid local provider timeout')
+            raise ValueError('Invalid llama.cpp provider timeout')
         self._port = int(match[1])
+        self._base = match[2] or '/v1'
         self._models = frozenset(models)
         self._connect = connect
         self._timeout = timeout
+
+    def _path(self, suffix):
+        return self._base + suffix
 
     @contextmanager
     def _open(self, method, path, media, body=None):
@@ -54,12 +90,12 @@ class LocalProvider:
             raise ProviderUnavailable from None
 
     def active_models(self):
-        limit = 1024 * 1024
-        with self._open('GET', '/api/tags', 'application/json') as response:
-            raw = response.read(limit + 1)
-            if len(raw) > limit:
+        with self._open('GET', self._path('/models'), 'application/json') as response:
+            raw = response.read(_MAX_CATALOG + 1)
+            if len(raw) > _MAX_CATALOG:
                 raise ProviderUnavailable
-            rows = strict_json(raw)['models']
+            payload = strict_json(raw)
+            rows = payload.get('data') if isinstance(payload, dict) else None
             if not isinstance(rows, list):
                 raise ProviderUnavailable
             active = set()
@@ -67,66 +103,72 @@ class LocalProvider:
             for row in rows:
                 if not isinstance(row, dict):
                     raise ProviderUnavailable
-                name = row.get('name')
-                if not isinstance(name, str) or len(name) > 160 or not _MODEL.fullmatch(name) or name in seen:
+                name = row.get('id')
+                if (not isinstance(name, str) or len(name) > 160 or not _MODEL.fullmatch(name)
+                        or name in seen):
                     raise ProviderUnavailable
                 seen.add(name)
-                flags = (row.get('remote_model'), row.get('remote_host'))
-                if any(flag is not None and not isinstance(flag, str) for flag in flags):
-                    raise ProviderUnavailable
-                if any(flags):
-                    continue  # An explicitly remote entry need not have a local weight size.
-                size = row.get('size')
-                if type(size) is not int or size <= 0:
-                    raise ProviderUnavailable
                 if name in self._models:
                     active.add(name)
             return frozenset(active)
 
-    def stream(self, model, messages):
+    def stream(self, model, messages, tools=None, tool_sink=None):
         if model not in self._models:
             raise PermissionError('Model not approved')
         validate_messages(messages)
-        body = json.dumps({'model': model, 'messages': messages, 'stream': True},
-                          ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        payload = {'model': model, 'messages': messages, 'stream': True}
+        if tools is not None:
+            payload['tools'] = tools
+        body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         deadline = monotonic() + self._timeout
-        used = units = 0
+        units = 0
         meaningful = False
-        with self._open('POST', '/api/chat', 'application/x-ndjson', body) as response:
-            while monotonic() < deadline:
-                line = response.readline(_EVENT_MAX + 1)
-                used += len(line)
-                if (monotonic() >= deadline or not line.endswith(b'\n') or len(line) > _EVENT_MAX
-                        or used > 4 * 1024 * 1024):
-                    raise ProviderUnavailable
-                event = strict_json(line)
-                if (not isinstance(event, dict) or 'error' in event or event.get('remote_model')
-                        or event.get('remote_host') or type(event.get('done')) is not bool):
-                    raise ProviderUnavailable
-                message = event.get('message')
-                if (not isinstance(message, dict) or message.get('role') != 'assistant'
-                        or message.get('tool_calls') or message.get('function_call')):
-                    raise ProviderUnavailable
-                delta = message.get('content')
-                if delta is not None and not isinstance(delta, str):
-                    raise ProviderUnavailable
-                if not isinstance(delta, str) or (event['done'] and event.get('done_reason', 'stop') != 'stop'):
-                    raise ProviderUnavailable
-                units += len(delta.encode('utf-16-le')) // 2
-                if units > 64_000:
-                    raise ProviderUnavailable
-                meaningful |= bool(delta.strip())
-                for offset in range(0, len(delta), 8192):
-                    yield delta[offset:offset + 8192]
-                if event['done']:
+        with self._open('POST', self._path('/chat/completions'), 'text/event-stream', body) as response:
+            for event in _sse_events(response, deadline):
+                if event == '[DONE]':
                     if not meaningful:
                         raise ProviderUnavailable
                     return
+                payload = strict_json(event)
+                if not isinstance(payload, dict) or 'error' in payload:
+                    raise ProviderUnavailable
+                choices = payload.get('choices')
+                if not isinstance(choices, list) or len(choices) > 1:
+                    raise ProviderUnavailable
+                if not choices:
+                    continue
+                choice = choices[0]
+                if not isinstance(choice, dict) or choice.get('index', 0) != 0:
+                    raise ProviderUnavailable
+                finish = choice.get('finish_reason')
+                allowed_finish = (None, 'stop', 'tool_calls') if tools is not None else (None, 'stop')
+                if finish not in allowed_finish:
+                    raise ProviderUnavailable
+                delta = choice.get('delta')
+                if not isinstance(delta, dict) or 'function_call' in delta:
+                    raise ProviderUnavailable
+                if 'tool_calls' in delta:
+                    if tools is None or tool_sink is None:
+                        raise ProviderUnavailable
+                    tool_sink.add(delta['tool_calls'])
+                    meaningful = True
+                    continue
+                text = delta.get('content')
+                if text is None:
+                    continue
+                if not isinstance(text, str):
+                    raise ProviderUnavailable
+                units += len(text.encode('utf-16-le')) // 2
+                if units > 64_000:
+                    raise ProviderUnavailable
+                meaningful |= bool(text.strip())
+                for offset in range(0, len(text), 8192):
+                    yield text[offset:offset + 8192]
             raise ProviderUnavailable
 
-    def generate(self, model, messages):
+    def generate(self, model, messages, tools=None, tool_sink=None):
         try:
-            return ''.join(self.stream(model, messages))
+            return ''.join(self.stream(model, messages, tools=tools, tool_sink=tool_sink))
         except ProviderRateLimited:
             raise ProviderUnavailable from None
 
@@ -281,12 +323,13 @@ class OwnerModels:
             self._breaker_for(adapter).record_failure()
             self._health_for(adapter).record(ok=False, latency=duration_ms)
 
-    def generate(self, model, messages):
+    def generate(self, model, messages, tools=None, tool_sink=None):
         """Try each eligible adapter once. Safe: no output has been produced yet."""
+        extra = {} if tools is None else {'tools': tools, 'tool_sink': tool_sink}
         for adapter, _ in self._chain(model):
             started = monotonic()
             try:
-                output = adapter.generate(self._native(model), messages)
+                output = adapter.generate(self._native(model), messages, **extra)
             except (ProviderUnavailable, ProviderRateLimited):
                 self._finish(adapter, False, started)
                 continue
@@ -294,16 +337,17 @@ class OwnerModels:
             return output
         raise ProviderUnavailable
 
-    def stream(self, model, messages):
+    def stream(self, model, messages, tools=None, tool_sink=None):
         """Observe the real stream outcome; never replay a started request.
 
         Generator-based transports do not connect until consumed. Only failures
         raised before an adapter returns its stream can safely try a backup.
         """
+        extra = {} if tools is None else {'tools': tools, 'tool_sink': tool_sink}
         for adapter, _ in self._chain(model):
             started = monotonic()
             try:
-                stream = adapter.stream(self._native(model), messages)
+                stream = adapter.stream(self._native(model), messages, **extra)
             except (ProviderUnavailable, ProviderRateLimited):
                 self._finish(adapter, False, started)
                 continue

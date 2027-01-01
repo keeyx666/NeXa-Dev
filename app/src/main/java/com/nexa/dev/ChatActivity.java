@@ -290,7 +290,9 @@ public final class ChatActivity extends Activity {
             } else if (durable) startJob(reply, submission.body, false);
             else {
                 ChatGateway.Operation op = start(reply, false, "Menghubungi gateway NeXa…");
-                op.stream(gateway.token, model, submission.messages, value -> partial(op, reply.id, value), result -> finish(op, result));
+                op.stream(gateway.token, model, submission.messages, value -> partial(op, reply.id, value),
+                        tool -> { if (operation == op) pane.feedback("Tool: " + tool); },
+                        result -> finish(op, result));
             }
         });
     }

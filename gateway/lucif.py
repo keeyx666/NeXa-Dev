@@ -119,14 +119,16 @@ class Lucif:
                 self._catalog_expires = monotonic() + CATALOG_TTL
                 return self._catalog
 
-    def stream(self, model, messages):
+    def stream(self, model, messages, tools=None, tool_sink=None):
         if model not in self._approved:
             raise PermissionError('Model not approved')
         deadline = monotonic() + 80
         units = 0
         meaningful = False
-        with self._open('POST', '/v1/chat/completions',
-                        {'model': model, 'messages': messages, 'stream': True}) as response:
+        payload = {'model': model, 'messages': messages, 'stream': True}
+        if tools is not None:
+            payload['tools'] = tools
+        with self._open('POST', '/v1/chat/completions', payload) as response:
             for event in _events(response, deadline):
                 if event == '[DONE]':
                     if not meaningful:
@@ -141,11 +143,21 @@ class Lucif:
                 if not choices:
                     continue
                 choice = choices[0]
-                if choice.get('index', 0) != 0 or choice.get('finish_reason') not in (None, 'stop'):
+                if choice.get('index', 0) != 0:
+                    raise ProviderUnavailable
+                finish = choice.get('finish_reason')
+                allowed_finish = (None, 'stop', 'tool_calls') if tools is not None else (None, 'stop')
+                if finish not in allowed_finish:
                     raise ProviderUnavailable
                 delta = choice['delta']
-                if not isinstance(delta, dict) or 'tool_calls' in delta or 'function_call' in delta:
+                if not isinstance(delta, dict) or 'function_call' in delta:
                     raise ProviderUnavailable
+                if 'tool_calls' in delta:
+                    if tools is None or tool_sink is None:
+                        raise ProviderUnavailable
+                    tool_sink.add(delta['tool_calls'])
+                    meaningful = True
+                    continue
                 text = delta.get('content')
                 if text is None:
                     continue
@@ -161,8 +173,8 @@ class Lucif:
             # EOF after a partial delta must never become a successful job.
             raise ProviderUnavailable
 
-    def generate(self, model, messages):
+    def generate(self, model, messages, tools=None, tool_sink=None):
         try:
-            return ''.join(self.stream(model, messages))
+            return ''.join(self.stream(model, messages, tools=tools, tool_sink=tool_sink))
         except ProviderRateLimited:
             raise ProviderUnavailable from None

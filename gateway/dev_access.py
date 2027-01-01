@@ -10,6 +10,18 @@ from .chat_jobs_api import _BEARER, _LIMIT, make_app
 from .jobs import ProviderUnavailable
 from .validation import strict_json, validate_messages, valid_model as _valid_model, valid_subject as _valid_subject
 
+MAX_TOOL_ROUNDS = 4
+
+
+class ToolActivity:
+    """A tool the gateway is about to run; shown to the owner, never trusted."""
+
+    __slots__ = ('name', 'status')
+
+    def __init__(self, name, status):
+        self.name = name
+        self.status = status
+
 
 class ProviderRateLimited(Exception):
     """The upstream provider refused this request; do not retry automatically."""
@@ -48,6 +60,14 @@ def _events(source, start, *, on_complete=None):
     units = 0
     try:
         for delta in source:
+            if isinstance(delta, ToolActivity):
+                if not started:
+                    start('200 OK', [('Content-Type', 'text/event-stream; charset=utf-8'),
+                                     ('Cache-Control', 'no-store'), ('X-Accel-Buffering', 'no')])
+                    started = True
+                payload = {'nexa_tool': {'name': delta.name, 'status': delta.status}}
+                yield b'data: ' + json.dumps(payload, separators=(',', ':')).encode('ascii') + b'\n\n'
+                continue
             if not isinstance(delta, str):
                 raise ValueError
             if not delta:
@@ -82,7 +102,7 @@ def _events(source, start, *, on_complete=None):
 class DevGateway:
     """Owner has no NeXa usage quota. Public jobs retain their existing policy."""
     def __init__(self, jobs, *, owner_subject, authenticate, active_models, public_allows, stream,
-                 model_active=None, rate_limiter=None, cost=None, knowledge=None):
+                 model_active=None, rate_limiter=None, cost=None, knowledge=None, tools=None):
         if not _valid_subject(owner_subject) or not all(map(callable, (authenticate, active_models, public_allows, stream))):
             raise ValueError('Verified owner and server callbacks required')
         if model_active is not None and not callable(model_active):
@@ -99,6 +119,7 @@ class DevGateway:
         self.rate_limiter = rate_limiter
         self.cost = cost
         self.knowledge = knowledge
+        self.tools = tools
         self.jobs_app = make_app(jobs, authenticate=authenticate, allows=self.allows)
 
     def catalog(self):
@@ -125,6 +146,59 @@ class DevGateway:
         if allowed:
             return None
         return [('Retry-After', str(max(1, int(retry_after + 0.999))))]
+
+    def _open_stream(self, model, messages, specs, sink):
+        """Adapters that predate tool support are called with the old signature."""
+        try:
+            return self.stream(model, messages, tools=specs, tool_sink=sink)
+        except TypeError:
+            return self.stream(model, messages)
+
+    def _tool_loop(self, model, messages):
+        """Yield text deltas, running server-allowed tools between model turns.
+
+        The model can only name a tool the registry already allows; the registry
+        re-checks the scope on every call. Tool output is untrusted data and is
+        never treated as an instruction or as permission.
+        """
+        from .tool_calls import ToolCallAccumulator, ToolCallError
+        from .tools import ToolRegistryError
+        specs = self.tools.model_specs() if self.tools is not None else []
+        if not specs:
+            yield from self.stream(model, messages)
+            return
+        conversation = list(messages)
+        for round_index in range(MAX_TOOL_ROUNDS):
+            accumulator = ToolCallAccumulator()
+            for delta in self._open_stream(model, conversation, specs, accumulator):
+                yield delta
+            if not accumulator:
+                return
+            try:
+                calls = accumulator.finish()
+            except ToolCallError:
+                raise ProviderUnavailable from None
+            conversation.append({'role': 'assistant', 'content': None, 'tool_calls': [
+                {'id': call['id'], 'type': 'function',
+                 'function': {'name': call['name'],
+                              'arguments': json.dumps(call['arguments'], ensure_ascii=False,
+                                                      separators=(',', ':'))}}
+                for call in calls]})
+            for call in calls:
+                yield ToolActivity(call['name'], 'running')
+                try:
+                    result = self.tools.call(call['name'], call['arguments'],
+                                             actor='owner', scope='workspace:dev')
+                    content = json.dumps(result, ensure_ascii=False, separators=(',', ':'))
+                    yield ToolActivity(call['name'], 'done')
+                except (ToolRegistryError, ValueError, TypeError):
+                    content = json.dumps({'error': 'tool_denied'}, separators=(',', ':'))
+                    yield ToolActivity(call['name'], 'denied')
+                if len(content.encode('utf-16-le')) > 64000:
+                    content = json.dumps({'error': 'tool_output_too_large'}, separators=(',', ':'))
+                conversation.append({'role': 'tool', 'tool_call_id': call['id'],
+                                     'content': content})
+        yield '\n\n[Batas putaran tool tercapai; jawaban dihentikan.]'
 
     def run_one(self, generate, *, lease_seconds=120):
         return self.jobs.run_one(generate, allows=self.allows, lease_seconds=lease_seconds)
@@ -181,7 +255,7 @@ class DevGateway:
             if context:
                 messages = [{'role': 'user', 'content': context}] + messages
         try:
-            source = self.stream(model, messages)
+            source = self._tool_loop(model, messages) if self.tools is not None else self.stream(model, messages)
             if isinstance(source, (str, bytes)):
                 raise TypeError('Expected stream of deltas')
         except ProviderRateLimited:

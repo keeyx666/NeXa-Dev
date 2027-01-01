@@ -7,7 +7,7 @@ from .jobs import Jobs
 from .model_router import ModelRouter
 from .operations import with_health, with_metrics
 from .orchestrator import Orchestrator
-from .provider_router import LOCAL_PREFIX, LocalProvider, OwnerModels
+from .provider_router import LOCAL_PREFIX, LlamaLocalProvider, OwnerModels
 from .ratelimit import RateLimiter
 from .revocation import SessionRevocations
 from .revocation_api import with_session_revocation
@@ -20,7 +20,8 @@ class GatewayRuntime:
     def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
                  public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False,
                  local_provider=None, model_tiers=None, rate_limit_per_minute=0,
-                 control_modules=False, tools_enabled=False):
+                 control_modules=False, tools_enabled=False, tool_allowlist=(),
+                 tool_workspace_root=None, tool_timeout=10, tool_skills_root=None):
         if provider is None and local_provider is None:
             raise ValueError('At least one provider is required')
         if public_enabled and (provider is None or policy_models is None):
@@ -61,11 +62,20 @@ class GatewayRuntime:
             self.automation = AutomationEngine(jobs)
             self.cost = CostGuardian(jobs)
             self.feature_flags = FeatureFlags(jobs)
+        self.tool_registry = None
+        if tools_enabled:
+            from .skills import SkillLoader
+            from .tools import TOOLS, UnifiedToolRegistry
+            skills = SkillLoader(tool_skills_root) if tool_skills_root else None
+            self.tool_registry = UnifiedToolRegistry(
+                TOOLS, allowlist=tool_allowlist, workspace_root=tool_workspace_root,
+                permissions=self.permissions, timeout=tool_timeout, skills=skills)
         self.gateway = DevGateway(
             jobs, owner_subject=owner_subject, authenticate=self._authenticate_owner,
             active_models=self.provider.catalog, model_active=self.provider.active,
             public_allows=self._public_allows, stream=self.provider.stream,
             rate_limiter=self.rate_limiter, cost=self.cost, knowledge=self.knowledge,
+            tools=self.tool_registry,
         )
         app = self.gateway
         if self.public_policy is not None:
@@ -99,10 +109,9 @@ class GatewayRuntime:
             app = with_feature_flags(app, self.feature_flags,
                                      authorize=self._authenticate_owner)
         if tools_enabled:
-            from .tools import TOOLS, UnifiedToolRegistry
             from .tools_api import with_tool_registry
             app = with_tool_registry(app, authorize=self._authenticate_owner,
-                                     registry=UnifiedToolRegistry(TOOLS))
+                                     registry=self.tool_registry)
         from .chat_jobs_api import _BEARER
         from .dev_access import _reply
 
@@ -241,23 +250,37 @@ def create_runtime(environ=None):
     tools = environ.get('NEXA_TOOLS', '0')
     if tools not in ('0', '1'):
         raise RuntimeError('NEXA_TOOLS must be 0 or 1')
+    tool_timeout = _optional_int(environ, 'NEXA_TOOL_TIMEOUT', 10, 1, 30)
+    raw_allowlist = environ.get('NEXA_TOOL_ALLOWLIST', '')
+    tool_allowlist = raw_allowlist.split(',') if raw_allowlist else []
+    if (any(not item or item.strip() != item for item in tool_allowlist)
+            or len(set(tool_allowlist)) != len(tool_allowlist)
+            or (tool_allowlist and (tools != '1' or control != '1'))):
+        raise RuntimeError('Tool allowlist requires NEXA_TOOLS and NEXA_CONTROL_MODULES')
+    tool_workspace_root = environ.get('NEXA_TOOL_WORKSPACE_ROOT')
+    if tool_workspace_root and not tool_allowlist:
+        raise RuntimeError('Workspace root requires explicit tool allowlist')
+    tool_skills_root = environ.get('NEXA_TOOL_SKILLS_ROOT')
+    if tool_skills_root and not tool_allowlist:
+        raise RuntimeError('Skills root requires explicit tool allowlist')
     remote = environ.get('NEXA_REMOTE_PROVIDER', 'lucif')
     if remote not in ('lucif', 'off'):
         raise RuntimeError('NEXA_REMOTE_PROVIDER must be lucif or off')
     local = None
-    local_endpoint = environ.get('NEXA_LOCAL_PROVIDER_URL')
-    local_models = environ.get('NEXA_LOCAL_MODELS')
-    if (local_endpoint is None) != (local_models is None):
+    llama_endpoint = environ.get('NEXA_LOCAL_PROVIDER_URL')
+    llama_models = environ.get('NEXA_LOCAL_MODELS')
+    if (llama_endpoint is None) != (llama_models is None):
         raise RuntimeError('NEXA_LOCAL_PROVIDER_URL and NEXA_LOCAL_MODELS must be configured together')
-    if local_endpoint is not None:
+    if llama_endpoint is not None:
         native = _approved(_required(environ, 'NEXA_LOCAL_MODELS'), 'NEXA_LOCAL_MODELS')
+        llama_timeout = _optional_int(environ, 'NEXA_LOCAL_TIMEOUT', 180, 1, 3600)
         try:
-            local = LocalProvider(local_endpoint, native)
+            local = LlamaLocalProvider(llama_endpoint, native, timeout=llama_timeout)
         except ValueError as error:
             raise RuntimeError(str(error)) from None
     if remote == 'off':
         if local is None or flag != '0' or public != '0':
-            raise RuntimeError('Local-only mode requires a local adapter and both public policy flags off')
+            raise RuntimeError('llama.cpp-local-only mode requires an llama.cpp adapter and both public policy flags off')
         provider, models = None, None
     else:
         models = _approved(_required(environ, 'NEXA_APPROVED_MODELS'), 'NEXA_APPROVED_MODELS')
@@ -274,7 +297,9 @@ def create_runtime(environ=None):
                           worker_max_age=worker_max_age, mcp_enabled=mcp == '1',
                           local_provider=local, model_tiers=tiers,
                           rate_limit_per_minute=rate_limit,
-                          control_modules=control == '1', tools_enabled=tools == '1')
+                          control_modules=control == '1', tools_enabled=tools == '1',
+                          tool_allowlist=tool_allowlist, tool_workspace_root=tool_workspace_root,
+                          tool_timeout=tool_timeout, tool_skills_root=tool_skills_root)
 
 
 def create_application():

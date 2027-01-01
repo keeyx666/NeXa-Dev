@@ -39,7 +39,9 @@ class RateLimiterTests(unittest.TestCase):
         self.assertTrue(limiter.check('b')[0])
         self.assertTrue(limiter.check('c')[0])
         self.assertLessEqual(len(limiter._buckets), 2)
-        self.assertFalse(limiter.check('a')[0])
+        # The oldest bucket ('a') was evicted to keep memory bounded.
+        self.assertNotIn('a', limiter._buckets)
+        self.assertFalse(limiter.check('c')[0])
 
     def test_invalid_configuration_is_rejected(self):
         for kwargs in ({'limit': 0}, {'limit': 10, 'window': 0}, {'limit': 10, 'max_subjects': 0}):

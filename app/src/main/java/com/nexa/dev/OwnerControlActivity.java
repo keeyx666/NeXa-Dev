@@ -409,6 +409,64 @@ public final class OwnerControlActivity extends Activity {
                 throw new RuntimeException(failure);
             }
         }));
+        EditText query = field(body, "Cari kata kunci", "", InputType.TYPE_CLASS_TEXT);
+        button(body, "Cari dokumen", false, () -> {
+            final String q = query.getText().toString().trim();
+            if (q.isEmpty()) {
+                notice = "Kata kunci wajib diisi.";
+                render();
+                return;
+            }
+            call("Mencari dokumen", () -> {
+                try {
+                    JSONObject result = client.get("/knowledge/search?workspace=ws-1&q="
+                            + java.net.URLEncoder.encode(q, "UTF-8"), bearer);
+                    JSONArray hits = result.optJSONArray("hits");
+                    final StringBuilder summary = new StringBuilder();
+                    if (hits != null) {
+                        for (int i = 0; i < hits.length(); i++) {
+                            JSONObject h = hits.optJSONObject(i);
+                            if (h == null) continue;
+                            summary.append(h.optString("citation")).append(" · ")
+                                    .append(h.optString("title")).append('\n');
+                        }
+                    }
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        notice = summary.length() == 0 ? "Tidak ada hasil." : summary.toString();
+                        render();
+                    });
+                } catch (Exception failure) {
+                    throw new RuntimeException(failure);
+                }
+            });
+        });
+        button(body, "Hapus dokumen", false, () -> {
+            EditText id = new EditText(this);
+            id.setSingleLine(true);
+            id.setHint("doc_id");
+            id.setInputType(InputType.TYPE_CLASS_TEXT);
+            id.setSaveEnabled(false);
+            new AlertDialog.Builder(this).setTitle("Hapus dokumen")
+                    .setMessage("Masukkan doc_id yang akan dihapus.")
+                    .setView(id).setNegativeButton("Batal", null)
+                    .setPositiveButton("Hapus", (d, w) -> {
+                        final String docId = id.getText().toString().trim();
+                        if (docId.isEmpty()) {
+                            notice = "doc_id wajib diisi.";
+                            render();
+                            return;
+                        }
+                        call("Menghapus dokumen", () -> {
+                            try {
+                                client.delete("/knowledge", bearer,
+                                        new JSONObject().put("doc_id", docId));
+                            } catch (Exception failure) {
+                                throw new RuntimeException(failure);
+                            }
+                        });
+                    }).show();
+        });
     }
 
     private void automation() {

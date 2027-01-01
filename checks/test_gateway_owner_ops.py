@@ -89,6 +89,25 @@ class OwnerOpsRuntimeTests(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual(1, len(payload['documents']))
 
+    def test_knowledge_search_returns_citations(self):
+        _call(self.runtime.application, 'POST', '/v1/owner/knowledge',
+              {'workspace': 'ws-1', 'doc_id': 'doc-1', 'title': 'Catatan',
+               'text': 'alpha beta gamma'}, token=self.owner)
+        status, payload = _call(self.runtime.application, 'GET',
+                                '/v1/owner/knowledge/search', token=self.owner,
+                                query='workspace=ws-1&q=alpha')
+        self.assertEqual(200, status)
+        self.assertEqual(1, len(payload['hits']))
+        self.assertEqual('doc-1#0', payload['hits'][0]['citation'])
+
+    def test_knowledge_search_requires_workspace_and_query(self):
+        status, _ = _call(self.runtime.application, 'GET',
+                          '/v1/owner/knowledge/search', token=self.owner, query='q=alpha')
+        self.assertEqual(400, status)
+        status, _ = _call(self.runtime.application, 'GET',
+                          '/v1/owner/knowledge/search', token=self.owner, query='workspace=ws-1')
+        self.assertEqual(400, status)
+
     def test_knowledge_requires_workspace_query(self):
         status, payload = _call(self.runtime.application, 'GET', '/v1/owner/knowledge',
                                 token=self.owner)

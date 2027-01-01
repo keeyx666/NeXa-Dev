@@ -50,6 +50,7 @@ def with_owner_ops(application, *, authorize, permissions=None, knowledge=None,
         routes[ROOT + '/permissions/audit'] = 'GET'
     if knowledge is not None:
         routes[ROOT + '/knowledge'] = 'GET, POST, DELETE'
+        routes[ROOT + '/knowledge/search'] = 'GET'
     if automation is not None:
         routes[ROOT + '/automation'] = 'GET, POST'
         routes[ROOT + '/automation/audit'] = 'GET'
@@ -80,6 +81,15 @@ def with_owner_ops(application, *, authorize, permissions=None, knowledge=None,
             if query and not cursor:
                 raise ValueError('Invalid cursor')
             return 200, permissions.audit(before=int(cursor[1]) if cursor else 0), []
+        if path == ROOT + '/knowledge/search':
+            workspace = re.match(r'workspace=([A-Za-z0-9_.:-]{1,128})', query) if query else None
+            if not workspace:
+                raise ValueError('Workspace required')
+            rest = query[len(workspace[0]):].lstrip('&')
+            term = re.fullmatch(r'q=([^&]{1,512})', rest) if rest else None
+            if not term:
+                raise ValueError('Query required')
+            return 200, {'hits': knowledge.search(workspace[1], term[1])}, []
         if path == ROOT + '/knowledge':
             if method == 'GET':
                 workspace = re.fullmatch(r'workspace=([A-Za-z0-9_.:-]{1,128})', query) if query else None

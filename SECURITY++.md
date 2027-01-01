@@ -1,8 +1,8 @@
-# Security++ untuk NeXaF
+# Security++ untuk NeXa Dev
 
 **Standar v1.0 · 1 Januari 2027**
 
-Cakupan branch `keeyx666/NeXa-Dev` · `NeXaF`.
+Cakupan branch `keeyx666/NeXa-Dev` · `NeXa-Dev-Final`.
 
 Dokumen ini menetapkan syarat keamanan untuk aplikasi, situs, API, proses latar belakang dan layanan AI NeXa. **Status implementasi harus dibuktikan per rilis.** Menambahkan dokumen ini tidak mengaktifkan kontrol apa pun.
 
@@ -18,20 +18,19 @@ Dokumen ini menetapkan syarat keamanan untuk aplikasi, situs, API, proses latar 
 
 Server memeriksa identitas, tujuan sesi, izin, kepemilikan objek dan kebijakan terkini pada setiap permintaan. Ulangi pemeriksaan saat pekerjaan keluar dari antrean, sebelum tindakan sensitif dan saat hasil diambil. Jika pemeriksaan gagal, tolak tindakan yang dilindungi. Nama aplikasi, salinan APK, nilai lokal dan teks percakapan tidak memberikan hak akses.
 
-## Ketentuan khusus NeXaF
+## Ketentuan khusus NeXa Dev
 
-NeXaF hanya untuk keluarga yang diundang. Kendali keanggotaan berada di NeXa Dev. **Memiliki APK atau tautan undangan saja tidak cukup untuk memakai layanan.** Nama lama NeXa Dev pada sebagian berkas tidak memberikan hak owner. Pastikan label, identitas paket dan riwayat penandatanganan sesuai sebelum distribusi keluarga.
+NeXa Dev adalah pusat kendali privat untuk satu owner. Hak mengelola layanan tidak otomatis memberikan izin membaca percakapan atau file pengguna.
 
 | ID | Keputusan keamanan | Uji penerimaan |
 | --- | --- | --- |
-| F01 | Owner mengundang akun tertentu dengan undangan sekali pakai yang memiliki masa berlaku dan dapat dibatalkan. Verifikasi identitas penerima sebelum aktivasi. Tutup pendaftaran umum. | Undangan yang dibatalkan, kedaluwarsa, sudah dipakai atau diterima akun lain gagal. Penggunaan bersamaan hanya boleh menghasilkan satu aktivasi. |
-| F02 | Setiap perangkat baru perlu persetujuan owner. Ikat sesi ke akun dan perangkat terdaftar. Perangkat pengganti harus didaftarkan ulang tanpa menyalin sesi lama. | Instalasi baru maupun pemulihan cadangan tetap menunggu persetujuan perangkat. Sesi Public atau Dev tidak berlaku sebagai sesi keluarga. |
-| F03 | Pisahkan data setiap anggota. Berbagi harus memilih objek dan penerima, dapat dicabut dan tidak membuka riwayat lain. Tampilkan pengaturan keluarga secara transparan. | Dua anggota yang berbagi anggaran tetap memiliki riwayat terpisah. Pengelola kuota tidak otomatis dapat membaca pesan. |
-| F04 | Terapkan perlindungan sesuai usia dan kontrol wali yang berwenang untuk model, konten, web, alat, media serta waktu penggunaan. Akun anak tidak dapat melonggarkan batasnya sendiri. | Perubahan dari klien atau instruksi AI tidak dapat menonaktifkan perlindungan. Batas tetap berlaku setelah pindah perangkat atau berganti model. |
-| F05 | Owner mengatur model, fitur, kuota per anggota dan anggaran keluarga. Biaya penggunaan dibebankan ke anggaran keluarga. Nonaktifkan Top-Up, pengelolaan provider dan alat admin untuk anggota. | Ketika anggaran habis, hentikan pemakaian berbiaya dan beri tahu anggota. Saldo Public tetap utuh dan riwayat tidak dihapus. |
-| F06 | Owner dapat mencabut satu perangkat atau seluruh akses anggota dari jarak jauh. Cabut sesi dan token pembaruan, blokir sinkronisasi dan periksa ulang tugas yang mengantre. | Setelah pencabutan, permintaan berikutnya ditolak dan tugas tertunda tidak dimulai. Perangkat yang kembali daring harus memeriksa izin sebelum sinkronisasi. |
+| D01 | Daftarkan perangkat tepercaya. Kunci aplikasi dengan biometrik atau kredensial layar perangkat. Server tetap memeriksa identitas owner dan MFA. Sediakan jalur pemulihan terverifikasi bila perangkat hilang. | Sesi Public, keluarga atau sesi lokal tanpa autentikasi server tidak dapat membuka fungsi owner. Perangkat yang dicabut harus melalui persetujuan ulang. |
+| D02 | Tampilkan perubahan, lingkungan, dampak biaya dan opsi pemulihan sebelum persetujuan. Wajibkan autentikasi ulang untuk perubahan izin, kunci, model, harga, kuota penting, refund manual, penghapusan akun pihak lain, pemulihan layanan dan deployment produksi. | Persetujuan untuk lingkungan uji tidak berlaku di produksi. Perubahan nominal atau target membatalkan persetujuan. Riwayat audit menunjukkan keputusan owner. |
+| D03 | Nonaktifkan MCP secara default. Saat diizinkan, batasi ke alat baca yang ditetapkan. Pisahkan izin GitHub, terminal, file dan jaringan. AI hanya boleh menyiapkan usulan di luar kewenangannya. | Alat baca tidak dapat menulis kebijakan, melihat rahasia atau mengaktifkan alat lain. Pesan chat saja tidak dapat mengesahkan operasi sensitif. |
+| D04 | Pisahkan pengelolaan paket Free dan Top-Up dari undangan, persetujuan perangkat, perlindungan usia serta anggaran NeXaF. Terapkan revisi kebijakan pada API dan proses yang menjalankan tugas dari antrean. | Pencabutan anggota menghentikan akses keluarga dan tidak mengubah saldo pengguna publik. Perubahan paket publik tidak mengubah izin owner. |
+| D05 | Sediakan kendali manual untuk menghentikan agent, akses provider, pembayaran dan penerimaan pekerjaan secara terpisah. Pertahankan batas teknis dan batas provider untuk owner. | Saat model tidak tersedia, owner terverifikasi tetap dapat mencabut sesi, menghentikan pekerjaan dan melihat audit. Pengaktifan kembali harus tercatat. |
 
-Pencabutan menghentikan akses layanan. File yang sudah disalin ke luar aplikasi atau perangkat yang masih luring tidak dapat dijamin terhapus dari jarak jauh. Jaga data lokal tetap terenkripsi dan jangan menyimpan izin online tanpa masa berlaku.
+Kunci provider pribadi yang dimasukkan untuk sesi Dev harus dibatasi ke tujuan yang disetujui dan dihapus saat sesi berakhir. Jangan salin kunci itu ke profil keluarga, klien publik atau cadangan. Gunakan cadangan terenkripsi secara default. Perlakukan ekspor lama tanpa enkripsi sebagai tindakan terpisah dengan peringatan dan persetujuan eksplisit.
 
 ## 15 kontrol wajib
 

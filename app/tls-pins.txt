@@ -1,2 +1,9 @@
-# SPKI public key pins for the NeXa gateway certificate chain.
-# Populated from CI variables; never hardcode secrets here.
+# SPKI pin gateway NeXa Dev (Base64 SHA-256, dipisah koma).
+#
+# Kosong = validasi TLS platform saja (tanpa pin).
+# Isi = fail-closed: rantai sertifikat wajib cocok dengan salah satu pin.
+#
+# Ambil nilai pin setelah DNS dan sertifikat api.hainexa.com aktif:
+#   python3 scripts/tls_pin_setup.py --write
+#
+# File ini hanya berisi kunci publik sertifikat, bukan rahasia.

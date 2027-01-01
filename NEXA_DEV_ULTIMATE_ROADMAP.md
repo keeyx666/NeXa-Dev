@@ -1,6 +1,6 @@
 # NeXa Dev — Ultimate Roadmap
 
-Tanggal handoff: 31 Desember 2026. Branch aktif: `mega-batch/nexa-dev-rebuild`; repository `keeyx666/NeXa-Dev`. APK owner native Android Java: `com.nexa.dev` (minimum API 26, target API 35, compile SDK 36). NeXa publik adalah APK terpisah dengan package ID, signing identity dan izin publik sendiri; jangan mengubah package owner, jangan gabungkan kedua APK.
+Tanggal handoff: 31 Desember 2026. Branch aktif: `mega-batch/nexa-dev-rebuild`; repository `keeyx666/NeXa-Dev`. APK owner native Android Java: `com.nexa.f` (minimum API 26, target API 35, compile SDK 36). NeXa publik adalah APK terpisah dengan package ID, signing identity dan izin publik sendiri; jangan mengubah package owner, jangan gabungkan kedua APK.
 
 ## Instruksi mulai sesi baru
 
@@ -13,7 +13,17 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 5. Gunakan desain native yang punya identitas NeXa sendiri. Pertahankan data user, migrasi yang aman, package, identitas signing, fungsi lama dan kompatibilitas update. Jangan hilangkan data, paksa uninstall, atau bypass integrity untuk mengejar CI hijau.
 6. Checklist di bawah adalah **target**. Hasil yang sudah tersedia harus dibuktikan ulang sesuai perubahan; jangan mengklaim seluruh checklist selesai atau provider/produksi siap hanya dari tes fixture.
 
-## Checkpoint aktual dari sesi ini
+## Checkpoint sesi 1 Jan 2027 (Batch 16 deploy, 9 website, 13 lokalisasi)
+
+- Branch `NeXa-Dev-Final`, HEAD sesi ini `83e6224` di atas `4979aad`.
+- Commit: `b92ceca` (Batch 16 deploy), `a1e66b6` (Batch 9 website), `83e6224` (Batch 13 lokalisasi).
+- Batch 16: `gateway/orchestrator.py` sebelumnya untracked dan rusak (DDL terpotong, INSERT 11 nilai/10 kolom, status tidak di-commit di `run_next`/`resume`, binding UPDATE salah, task `paused` tidak pernah masuk antrian). Semua diperbaiki; `GatewayRuntime.orchestrator` + `run_orchestrator()`, worker memajukan task tiap iterasi, approval owner me-queue ulang task. 11 test baru lulus.
+- Batch 9: `site/index.html` diperluas (bagian produk/model/unduh/status/bantuan, id anchor, tabel bercaption, tombol bertipe, metadata canonical/OG) tanpa kredensial dan tanpa resource insecure. 9 test aksesibilitas lulus; CI `durable-jobs.yml` kini juga trigger branch `NeXa-Dev-Final` dan menjalankan test site.
+- Batch 13: fondasi lokalisasi ID/EN (56 string), `AppLocale` (override persisten system/id/en + fallback), `attachBaseContext` di `NeXaApp`, 42 literal UI dimigrasikan ke `R.string`. 6 test paritas resource lulus. **Belum dikompilasi**: sandbox tidak punya JDK/SDK/gradle, jadi build Android harus diverifikasi di CI.
+- Bukti test lokal: 100 test gateway (3 error hanya karena `os.link` sandbox mengemulasi hardlink sebagai symlink; di Linux asli hardlink), 26 test baru hijau (orchestrator 11, site 9, lokalisasi 6).
+- Sisa: Batch 13 belum mencakup i18n web, RTL, plural, format regional, dan voice real-time; Batch 9 belum punya backend web/auth/kuota dan masih placeholder jujur; Batch 16 belum punya Permission Center penuh, secret broker, dan lifecycle MCP.
+
+## Checkpoint aktual dari sesi sebelumnya
 
 - HEAD implementasi sebelum roadmap: `1706a401d5be47cf86c8c725518fb07b5b693c75` (SDK 36, SQLCipher 4.22.0, Keystore AES-GCM, migrasi Chat & Studio, backup exclusion, fail-closed release gate). Catatan: backup manual masih plaintext; jangan menganggap vault sudah terverifikasi atau perangkat rooted tidak bisa dimanipulasi.
 - [Rebuild verification](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677445) sukses. [Durable job checks](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677432) sukses. [Emulator smoke](https://github.com/keeyx666/NeXa-Dev/actions/runs/52927677427) masih berlangsung saat roadmap ditulis; cek lagi.
@@ -252,3 +262,4 @@ NeXa Dev dan NeXa Public adalah dua produk dengan tujuan, pengguna, dan pengalam
 - [ ] CI dan runtime evidence tersedia; fitur hanya ditandai selesai per acceptance gate yang lulus.
 
 **Prioritas dan dependensi:** selesaikan blocker Batch 1 terlebih dahulu. Bangun orkestrator dasar setelah security, durable jobs, tool permission dan audit memadai; integrasikan Developer/GitHub/QA Agent lebih dahulu, lalu DevOps/Security/Research/Memory. Jangan memberi agent akses production atau credential hanya demi mempercepat demo. Batch 16 adalah lapisan orkestrasi atas Batch 2, 5, 6, 10, 12 dan 14; gunakan ulang komponen yang ada dan hindari implementasi ganda.
+

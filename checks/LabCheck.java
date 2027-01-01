@@ -1,11 +1,28 @@
-import java.util.ArrayList;
-import java.util.List;
+package com.nexa.f;
 
-public final class LabCheck {
+import java.util.EnumSet;
+import static com.nexa.f.Lab.*;
+
+public class LabCheck {
     public static void main(String[] args) {
-        List<String> items = new ArrayList<>();
-        items.add("ok");
-        if (items.size() != 1) throw new IllegalStateException("lab check failed");
-        System.out.println("LabCheck OK");
+        EnumSet<Model> active = EnumSet.allOf(Model.class);
+        Lab lab = new Lab(active::contains);
+        Model[] staleCatalog = active.toArray(new Model[0]);
+        for (Task task : Task.values()) {
+            Comparison normal = lab.compare(task, false);
+            Comparison swapped = lab.compare(task, true);
+            if (normal.first != swapped.second || !normal.a.equals(swapped.b)
+                    || !normal.b.equals(swapped.a) || normal.a.equals(normal.b)) throw new AssertionError();
+        }
+        for (Model model : staleCatalog) {
+            active.remove(model);
+            try { lab.execute(model, Task.CODE); throw new AssertionError("stale model allowed"); }
+            catch (SecurityException expected) { /* expected */ }
+            try { lab.compare(Task.EDIT, true); throw new AssertionError("comparison allowed"); }
+            catch (SecurityException expected) { /* expected */ }
+            active.add(model);
+            if (lab.execute(model, Task.CODE).isEmpty()) throw new AssertionError();
+        }
+        System.out.println("Fixture order, access revocation and restoration passed");
     }
 }

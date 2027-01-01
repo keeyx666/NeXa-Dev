@@ -1,5 +1,5 @@
-from checks import test_gateway_jobs_public_access as fixtures
 import unittest
+from checks import test_gateway_jobs_public_access as fixtures
 
 
 class PublicIdentityTests(unittest.TestCase):

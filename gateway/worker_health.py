@@ -1,16 +1,44 @@
-import sqlite3
+"""Single-host worker progress, stored without job IDs, prompts or credentials."""
+from contextlib import closing
+import math
+import time
+from uuid import uuid4
+
+TABLE = 'worker_runtime_health'
 
 
-class WorkerHealth:
-    def __init__(self, path):
-        self.path = path
+class WorkerHeartbeat:
+    def __init__(self, jobs, *, clock=time.time):
+        self.jobs = jobs
+        self.clock = clock
+        self.generation = str(uuid4())
+        with jobs.transaction() as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS worker_runtime_health (
+                slot INTEGER PRIMARY KEY CHECK(slot=1),
+                generation TEXT NOT NULL, checked_at REAL NOT NULL)''')
 
-    def heartbeat(self):
-        with sqlite3.connect(self.path) as db:
-            db.execute('CREATE TABLE IF NOT EXISTS worker_health (id INTEGER PRIMARY KEY, seen REAL NOT NULL)')
-            db.execute('REPLACE INTO worker_health (id, seen) VALUES (1, strftime("%s","now"))')
+    def pulse(self):
+        now = self.clock()
+        if not isinstance(now, (int, float)) or not math.isfinite(now) or now < 0:
+            raise ValueError('Invalid worker clock')
+        with self.jobs.transaction() as db:
+            db.execute('INSERT OR REPLACE INTO worker_runtime_health VALUES(1,?,?)',
+                       (self.generation, now))
 
-    def age(self):
-        with sqlite3.connect(self.path) as db:
-            row = db.execute('SELECT seen FROM worker_health WHERE id=1').fetchone()
-        return None if row is None else max(0, __import__('time').time() - row[0])
+    def stop(self):
+        with self.jobs.transaction() as db:
+            # A late shutdown must not delete a newer worker's progress.
+            db.execute('DELETE FROM worker_runtime_health WHERE slot=1 AND generation=?',
+                       (self.generation,))
+
+
+def worker_is_fresh(db, *, now=None, max_age=180):
+    """Use an existing read-only connection; missing table/row fails readiness."""
+    now = time.time() if now is None else now
+    row = db.execute('SELECT checked_at FROM worker_runtime_health WHERE slot=1').fetchone()
+    if row is None:
+        return False
+    updated = row[0]
+    return (type(updated) in (int, float) and type(now) in (int, float)
+            and math.isfinite(updated) and math.isfinite(now)
+            and 0 <= now - updated <= max_age)

@@ -1,0 +1,223 @@
+"""NeXa gateway composition. Public and MCP access are separate, default OFF."""
+import os
+import re
+
+from .dev_access import DevGateway
+from .jobs import Jobs
+from .model_router import ModelRouter
+from .operations import with_health, with_metrics
+from .orchestrator import Orchestrator
+from .provider_router import LOCAL_PREFIX, LocalProvider, OwnerModels
+from .ratelimit import RateLimiter
+from .revocation import SessionRevocations
+from .revocation_api import with_session_revocation
+from .session import SessionVerifier
+from .worker_health import WorkerHeartbeat
+from .xemarux import Xemarux
+
+
+class GatewayRuntime:
+    def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
+                 public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False,
+                 local_provider=None, model_tiers=None, rate_limit_per_minute=0):
+        if provider is None and local_provider is None:
+            raise ValueError('At least one provider is required')
+        if public_enabled and (provider is None or policy_models is None):
+            raise ValueError('Public access requires a remote provider and owner policy management')
+        self.owner_subject = owner_subject
+        self.verifier = verifier
+        self.provider = OwnerModels(provider, local_provider)
+        self.jobs = jobs
+        self.worker_heartbeat = WorkerHeartbeat(jobs)
+        self.public_enabled = public_enabled
+        self.model_router = None
+        if model_tiers is not None:
+            if not isinstance(model_tiers, dict):
+                raise ValueError('model_tiers must map tier -> ordered model IDs')
+            self.model_router = ModelRouter(self.provider.catalog, model_tiers)
+        self.orchestrator = Orchestrator(jobs, router=self.model_router)
+        self.public_policy = None
+        if policy_models is not None:
+            from .public_policy import PublicPolicy
+            self.public_policy = PublicPolicy(jobs, policy_models)
+        self.rate_limiter = None
+        if rate_limit_per_minute:
+            self.rate_limiter = RateLimiter(rate_limit_per_minute, window=60.0)
+        self.revocations = getattr(verifier, '_revocations', None)
+        self.gateway = DevGateway(
+            jobs, owner_subject=owner_subject, authenticate=self._authenticate_owner,
+            active_models=self.provider.catalog, model_active=self.provider.active,
+            public_allows=self._public_allows, stream=self.provider.stream,
+            rate_limiter=self.rate_limiter,
+        )
+        app = self.gateway
+        if self.public_policy is not None:
+            from .public_policy import with_public_policy
+            app = with_public_policy(app, self.public_policy, authorize=self._authenticate_owner)
+        if public_enabled:
+            from .public_access import with_public_jobs
+            app = with_public_jobs(app, jobs=jobs, verifier=verifier, store=self.public_policy,
+                                   active_models=self._public_models, owner_subject=owner_subject)
+        if mcp_enabled:
+            from .mcp import with_readonly_mcp
+            app = with_readonly_mcp(app, authorize=self._authenticate_owner,
+                capabilities=lambda: {'owner_chat': True, 'public_api_enabled': self.public_enabled,
+                    'public_attachments': False, 'public_workspaces': False,
+                    'mcp_read_only': True, 'mcp_external_servers': False},
+                revision=lambda: self.public_policy.current()['revision'] if self.public_policy else 0)
+        if self.revocations is not None:
+            app = with_session_revocation(app, authorize=self._authenticate_owner,
+                                          revocations=self.revocations, verifier=verifier)
+        from .chat_jobs_api import _BEARER
+        from .dev_access import _reply
+
+        def guarded(env, start):
+            if env.get('PATH_INFO') != '/v1/owner/metrics':
+                return app(env, start)
+            match = _BEARER.fullmatch(env.get('HTTP_AUTHORIZATION', ''))
+            try:
+                subject = self._authenticate_owner(match[1]) if match else None
+            except Exception:
+                return _reply(start, 503, {'error': 'authentication_unavailable'})
+            if not subject:
+                return _reply(start, 401, {'error': 'owner_session_required'})
+            return metrics_app(env, start)
+
+        metrics_app = with_metrics(app, jobs.path,
+                                   diagnostics=self.provider.diagnostics,
+                                   worker_required=worker_required,
+                                   worker_max_age=worker_max_age)
+        self.application = with_health(guarded, jobs.path, worker_required=worker_required,
+                                       worker_max_age=worker_max_age)
+
+    def _authenticate_owner(self, token):
+        subject = self.verifier.authenticate_owner(token)
+        return subject if subject == self.owner_subject else None
+
+    def _public_models(self):
+        return self.provider.remote_catalog()
+
+    def _public_allows(self, subject, model):
+        if not self.public_enabled or self.public_policy is None or model.startswith(LOCAL_PREFIX):
+            return False
+        from .public_access import permits
+        return permits(self.public_policy, subject, model)
+
+    def run_one(self, *, lease_seconds=120):
+        return self.gateway.run_one(self.provider.generate, lease_seconds=lease_seconds)
+
+    def run_orchestrator(self):
+        """Owner background worker: advance autonomous tasks through existing boundaries."""
+        return self.orchestrator.run_next(generate=self.provider.generate,
+                                          allows=self.gateway.allows)
+
+
+def _required(environ, name):
+    value = environ.get(name)
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise RuntimeError(name + ' is required')
+    return value
+
+
+def _optional_int(environ, name, default, minimum, maximum):
+    value = environ.get(name)
+    if value is None:
+        return default
+    if not re.fullmatch(r'[0-9]{1,5}', value):
+        raise RuntimeError(name + ' must be a decimal integer')
+    number = int(value)
+    if not minimum <= number <= maximum:
+        raise RuntimeError(name + ' is outside the allowed range')
+    return number
+
+
+def _approved(value, name):
+    models = sorted({item.strip() for item in value.split(',') if item.strip()})
+    if not models or not all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}', item) for item in models):
+        raise RuntimeError(name + ' contains invalid model IDs')
+    return models
+
+
+def _tiers(value):
+    """Optional NEXA_MODEL_TIERS config: 'cheap=a,b;standard=c;strong=d'."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > 4096:
+        raise RuntimeError('NEXA_MODEL_TIERS must be a bounded non-empty string')
+    tiers = {}
+    for group in value.split(';'):
+        group = group.strip()
+        if not group:
+            continue
+        name, sep, models = group.partition('=')
+        if not sep or not models.strip():
+            raise RuntimeError('NEXA_MODEL_TIERS must be tier=model[,model] pairs')
+        if name in tiers:
+            raise RuntimeError('NEXA_MODEL_TIERS has a duplicate tier')
+        tiers[name] = [item.strip() for item in models.split(',') if item.strip()]
+    if not tiers:
+        raise RuntimeError('NEXA_MODEL_TIERS is empty')
+    return tiers
+
+
+def create_runtime(environ=None):
+    environ = os.environ if environ is None else environ
+    owner = _required(environ, 'NEXA_OWNER_SUBJECT')
+    if len(owner) > 256 or not owner.isprintable():
+        raise RuntimeError('NEXA_OWNER_SUBJECT is invalid')
+    database = _required(environ, 'NEXA_JOBS_DB')
+    if not os.path.isabs(database):
+        raise RuntimeError('NEXA_JOBS_DB must be an absolute file path')
+    revocations = SessionRevocations(database)
+    verifier = SessionVerifier(_required(environ, 'NEXA_SESSION_SECRET'),
+                               revocations=revocations)
+    flag = environ.get('NEXA_OWNER_POLICY', '0')
+    public = environ.get('NEXA_PUBLIC_API', '0')
+    worker = environ.get('NEXA_WORKER_REQUIRED', '0')
+    mcp = environ.get('NEXA_MCP_READONLY', '0')
+    if flag not in ('0', '1'):
+        raise RuntimeError('NEXA_OWNER_POLICY must be 0 or 1')
+    if public not in ('0', '1') or (public == '1' and flag != '1'):
+        raise RuntimeError('NEXA_PUBLIC_API requires 0/1 and enabled NEXA_OWNER_POLICY')
+    if worker not in ('0', '1'):
+        raise RuntimeError('NEXA_WORKER_REQUIRED must be 0 or 1')
+    if mcp not in ('0', '1'):
+        raise RuntimeError('NEXA_MCP_READONLY must be 0 or 1')
+    worker_max_age = _optional_int(environ, 'NEXA_WORKER_MAX_AGE', 180, 30, 600)
+    rate_limit = _optional_int(environ, 'NEXA_RATE_LIMIT_PER_MINUTE', 0, 0, 100000)
+    remote = environ.get('NEXA_REMOTE_PROVIDER', 'xemarux')
+    if remote not in ('xemarux', 'off'):
+        raise RuntimeError('NEXA_REMOTE_PROVIDER must be xemarux or off')
+    local = None
+    local_endpoint = environ.get('NEXA_LOCAL_PROVIDER_URL')
+    local_models = environ.get('NEXA_LOCAL_MODELS')
+    if (local_endpoint is None) != (local_models is None):
+        raise RuntimeError('NEXA_LOCAL_PROVIDER_URL and NEXA_LOCAL_MODELS must be configured together')
+    if local_endpoint is not None:
+        native = _approved(_required(environ, 'NEXA_LOCAL_MODELS'), 'NEXA_LOCAL_MODELS')
+        try:
+            local = LocalProvider(local_endpoint, native)
+        except ValueError as error:
+            raise RuntimeError(str(error)) from None
+    if remote == 'off':
+        if local is None or flag != '0' or public != '0':
+            raise RuntimeError('Local-only mode requires a local adapter and both public policy flags off')
+        provider, models = None, None
+    else:
+        models = _approved(_required(environ, 'NEXA_APPROVED_MODELS'), 'NEXA_APPROVED_MODELS')
+        if any(model.startswith(LOCAL_PREFIX) for model in models):
+            raise RuntimeError('NEXA_APPROVED_MODELS cannot use the owner-local namespace')
+        provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
+    max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
+    tiers = _tiers(environ.get('NEXA_MODEL_TIERS'))
+    return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,
+                          jobs=Jobs(database, max_active=max_active),
+                          policy_models=models if flag == '1' else None,
+                          public_enabled=public == '1', worker_required=worker == '1',
+                          worker_max_age=worker_max_age, mcp_enabled=mcp == '1',
+                          local_provider=local, model_tiers=tiers,
+                          rate_limit_per_minute=rate_limit)
+
+
+def create_application():
+    return create_runtime().application

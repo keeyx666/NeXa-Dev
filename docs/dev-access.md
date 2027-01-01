@@ -1,3 +1,8 @@
-# Dev access
+# NeXa Dev: akses model untuk owner
 
-Akses Dev dibatasi ke sesi owner yang ditandatangani server. Paket aplikasi dan badan permintaan tidak dapat memilih role atau izin model.
+`gateway.dev_access.DevGateway` adalah aplikasi WSGI untuk staging, bukan deployment. Gunakan satu konfigurasi server yang sama untuk HTTP dan worker. `owner_subject` adalah ID akun stabil yang diperoleh dari sistem identitas tepercaya, bukan email, label UI, nilai dari APK, atau parameter request. `authenticate` wajib memeriksa sesi, masa berlaku dan scope. `active_models()` mengembalikan koleksi ID persis dari katalog aktif saat ini. `public_allows` mempertahankan kebijakan akun publik untuk jobs. `stream(model, messages)` mengembalikan iterator potongan teks dari adapter resmi. Gunakan `app.run_one(generate)` untuk menjalankan worker agar izin diperiksa ulang.
+
+- `GET /v1/models` dan `POST /v1/chat/completions` khusus owner. Jangan mengganti handler publik dengan handler ini. `POST /v1/chat/jobs` tetap memakai isolasi akun. Owner tidak melewati pemeriksaan model aktif, tetapi tidak dikenai kuota pemakaian NeXa. Model baru langsung mengikuti katalog, tanpa daftar hardcoded.
+- Tidak ada penggantian model atau retry otomatis. Adapter streaming harus menerjemahkan penolakan kuota upstream menjadi `ProviderRateLimited` agar dikembalikan sebagai HTTP 429 sebelum delta pertama. Setelah delta pertama, kegagalan mengakhiri stream tanpa `[DONE]`.
+- Batas per request, kapasitas server, biaya dan ketentuan provider tetap berlaku. Terapkan kontrol beban, retensi dan TLS sebelum membuka akses. Jangan log isi pesan atau kredensial. Tidak ada kredensial provider di APK.
+- Belum ada autentikasi produksi, adapter Xemarux live, atau login Android otomatis dalam perubahan ini. Riwayat lokal Android adalah pekerjaan terpisah. Uji dengan `python -m unittest discover -s checks -p 'test_gateway_jobs*.py' -v`.

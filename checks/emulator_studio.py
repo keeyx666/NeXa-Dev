@@ -2,7 +2,7 @@
 import argparse
 import emulator_smoke as ui
 
-APP = 'com.nexa.f.fixture'
+APP = 'com.nexa.dev.fixture'
 EDIT = 'android.widget.EditText'
 DRAFT = 'studio draft original'
 
@@ -12,11 +12,11 @@ def run(api):
     assert ui.adb('shell', 'getprop', 'ro.build.version.sdk') == str(api)
     try:
         result = ui.adb('shell', 'am', 'instrument', '-w',
-                        APP + '/com.nexa.f.StudioInstrumentation', timeout=120)
+                        APP + '/com.nexa.dev.StudioInstrumentation', timeout=120)
         print(result, flush=True)
         assert 'studio_fixture=PASS pagination isolation utf8 limits draft pending cold-reopen' in result, result
         assert 'INSTRUMENTATION_CODE: -1' in result, result
-        ui.APP, ui.ACTIVITY = APP, APP + '/com.nexa.f.ChatActivity'
+        ui.APP, ui.ACTIVITY = APP, APP + '/com.nexa.dev.ChatActivity'
         ui.launch()
         # API 26 exposes an empty EditText's hint as accessibility `text`.
         # Seed actual content in a fresh fixture session; never use the hint as data.

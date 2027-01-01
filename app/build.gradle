@@ -14,10 +14,10 @@ if (signingValues != 0 && signingValues != releaseSigning.size()) {
 def hasReleaseSigning = signingValues == releaseSigning.size()
 
 android {
-    namespace 'com.nexa.f'
+    namespace 'com.nexa.dev'
     compileSdk 36
     defaultConfig {
-        applicationId 'com.nexa.f'
+        applicationId 'com.nexa.dev'
         minSdk 26
         targetSdk 35
         versionCode 4

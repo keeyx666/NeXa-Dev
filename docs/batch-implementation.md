@@ -1,6 +1,6 @@
 # Mega batch 31 Desember 2026 — implementasi dan batas akses
 
-Branch tetap `mega-batch/nexa-dev-rebuild`, aplikasi owner `com.nexa.f`. Tidak ada merge ke main, key distribusi buatan CI, deployment otomatis, penghapusan data pengguna atau perubahan DNS.
+Branch tetap `mega-batch/nexa-dev-rebuild`, aplikasi owner `com.nexa.dev`. Tidak ada merge ke main, key distribusi buatan CI, deployment otomatis, penghapusan data pengguna atau perubahan DNS.
 
 ## Implementasi
 

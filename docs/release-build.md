@@ -1,6 +1,6 @@
 # Build release NeXa Dev
 
-Release: `debuggable=false`, `jniDebuggable=false`, R8/minify dan resource shrinking. Package `com.nexa.f`, label `NeXa Dev`, min API 26, target 35. Origin tetap `https://api.hainexa.com`; build tidak mengaktifkan production.
+Release: `debuggable=false`, `jniDebuggable=false`, R8/minify dan resource shrinking. Package `com.nexa.dev`, label `NeXa Dev`, min API 26, target 35. Origin tetap `https://api.hainexa.com`; build tidak mengaktifkan production.
 
 ## Signing permanen
 

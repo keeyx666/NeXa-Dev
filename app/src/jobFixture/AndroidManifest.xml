@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <application android:label="NeXa Dev Fixture" android:networkSecurityConfig="@xml/job_fixture_network" tools:replace="android:label" />
-    <instrumentation android:name="com.nexa.f.BackupInstrumentation" android:targetPackage="com.nexa.f.fixture" android:functionalTest="true" />
-    <instrumentation android:name="com.nexa.f.StudioInstrumentation" android:targetPackage="com.nexa.f.fixture" android:functionalTest="true" />
-    <instrumentation android:name="com.nexa.f.StudioBackupInstrumentation" android:targetPackage="com.nexa.f.fixture" android:functionalTest="true" />
-    <instrumentation android:name="com.nexa.f.PortableBackupInstrumentation" android:targetPackage="com.nexa.f.fixture" android:functionalTest="true" />
+    <instrumentation android:name="com.nexa.dev.BackupInstrumentation" android:targetPackage="com.nexa.dev.fixture" android:functionalTest="true" />
+    <instrumentation android:name="com.nexa.dev.StudioInstrumentation" android:targetPackage="com.nexa.dev.fixture" android:functionalTest="true" />
+    <instrumentation android:name="com.nexa.dev.StudioBackupInstrumentation" android:targetPackage="com.nexa.dev.fixture" android:functionalTest="true" />
+    <instrumentation android:name="com.nexa.dev.PortableBackupInstrumentation" android:targetPackage="com.nexa.dev.fixture" android:functionalTest="true" />
 </manifest>

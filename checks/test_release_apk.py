@@ -6,11 +6,11 @@ import zipfile
 
 from release_apk import application_flags, contains_signature, verify_manifest
 
-BADGING = """package: name='com.nexa.f' versionCode='1'
+BADGING = """package: name='com.nexa.dev' versionCode='1'
 sdkVersion:'26'
 targetSdkVersion:'35'
 application-label:'NeXa Dev'
-launchable-activity: name='com.nexa.f.ChatActivity'
+launchable-activity: name='com.nexa.dev.ChatActivity'
 """
 MANIFEST = """E: manifest (line=1)
   E: application (line=3)
@@ -50,7 +50,7 @@ class ReleaseApkTests(unittest.TestCase):
 
     def test_wrong_package_rejected(self):
         with self.assertRaises(ValueError):
-            verify_manifest(BADGING.replace('com.nexa.f', 'com.nexa.f.fixture'), MANIFEST)
+            verify_manifest(BADGING.replace('com.nexa.dev', 'com.nexa.dev.fixture'), MANIFEST)
 
     def test_missing_manifest_rejected(self):
         with self.assertRaises(ValueError):

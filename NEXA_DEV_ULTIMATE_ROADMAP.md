@@ -1,6 +1,6 @@
 # NeXa Dev — Ultimate Roadmap
 
-Tanggal handoff: 31 Desember 2026. Branch aktif: `mega-batch/nexa-dev-rebuild`; repository `keeyx666/NeXa-Dev`. APK owner native Android Java: `com.nexa.f` (minimum API 26, target API 35, compile SDK 36). NeXa publik adalah APK terpisah dengan package ID, signing identity dan izin publik sendiri; jangan mengubah package owner, jangan gabungkan kedua APK.
+Tanggal handoff: 31 Desember 2026. Branch aktif: `mega-batch/nexa-dev-rebuild`; repository `keeyx666/NeXa-Dev`. APK owner native Android Java: `com.nexa.dev` (minimum API 26, target API 35, compile SDK 36). NeXa publik adalah APK terpisah dengan package ID, signing identity dan izin publik sendiri; jangan mengubah package owner, jangan gabungkan kedua APK.
 
 ## Instruksi mulai sesi baru
 

@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-APP = 'com.nexa.f'
+APP = 'com.nexa.dev'
 ACTIVITY = APP + '/.ChatActivity'
 REMOTE_XML = '/sdcard/nexa-smoke.xml'
 LAB_HEADER = 'NeXa Dev   /   SANDBOX'

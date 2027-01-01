@@ -1,6 +1,6 @@
 # Kapabilitas NeXa Dev
 
-NeXa Dev tetap `com.nexa.f` dengan basis native dari repo ini. Tidak menyalin paket/data/izin/aset/kredensial Nexus atau memigrasikan Hub otomatis.
+NeXa Dev tetap `com.nexa.dev` dengan basis native dari repo ini. Tidak menyalin paket/data/izin/aset/kredensial Nexus atau memigrasikan Hub otomatis.
 
 | Kapabilitas | Implementasi dan batas |
 | --- | --- |

@@ -1,6 +1,6 @@
 # NeXa Dev — checkpoint branch rebuild
 
-Ruang kerja owner `com.nexa.f` (minimum API 26, target 35, compile 36), terpisah dari NeXa publik. Catatan ini hanya berlaku untuk branch `mega-batch/nexa-dev-rebuild`. Tidak ada perubahan ke `main`, DNS, hosting, atau deployment production.
+Ruang kerja owner `com.nexa.dev` (minimum API 26, target 35, compile 36), terpisah dari NeXa publik. Catatan ini hanya berlaku untuk branch `mega-batch/nexa-dev-rebuild`. Tidak ada perubahan ke `main`, DNS, hosting, atau deployment production.
 
 ## Batch 1 — baseline terverifikasi, 31 Desember 2026
 

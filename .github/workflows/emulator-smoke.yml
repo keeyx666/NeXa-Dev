@@ -33,7 +33,7 @@ jobs:
           python3 checks/gradle_retry.py -- gradle --no-daemon :app:assembleDebug :app:assembleJobFixture
           apk=app/build/outputs/apk/jobFixture/app-jobFixture.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > fixture-badging.txt
-          grep -F "package: name='com.nexa.f.fixture'" fixture-badging.txt
+          grep -F "package: name='com.nexa.dev.fixture'" fixture-badging.txt
           grep -F "application-label:'NeXa Dev Fixture'" fixture-badging.txt
           mkdir regression-apks
           cp app/build/outputs/apk/debug/app-debug.apk regression-apks/

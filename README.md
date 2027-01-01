@@ -1,6 +1,6 @@
 # NeXa Dev
 
-NeXa Dev (`com.nexa.f`) adalah aplikasi chat AI multi-provider milik pribadi. Basis fiturnya mengadopsi konsep dari RikkaHub (rikkahub/rikkahub): dukungan banyak provider LLM, percakapan, katalog model, dan pemilihan model. Seluruh kode, desain, dan antarmuka ditulis ulang untuk NeXa dengan UI/UX orisinal dan berbahasa Indonesia. Tidak ada kode, aset, atau materi visual RikkaHub yang disalin. Branch pengembangan aktif: `NeXa-Dev-Final`; situs statis pada `main` tidak otomatis memuat branch ini. Nexa publik adalah produk terpisah, bukan nama lain APK owner.
+NeXa Dev (`com.nexa.dev`) adalah aplikasi chat AI multi-provider resmi milik pribadi, dikembangkan dan digunakan hanya oleh pemiliknya. Mendukung banyak provider LLM, percakapan, katalog model, dan pemilihan model. Seluruh kode, desain, dan antarmuka dibuat orisinal untuk NeXa dengan UI/UX berbahasa Indonesia. Branch pengembangan aktif: `NeXa-Dev-Final`.
 
 ## Fitur
 
@@ -28,7 +28,7 @@ NeXa Dev (`com.nexa.f`) adalah aplikasi chat AI multi-provider milik pribadi. Ba
 
 ## Gerbang rilis
 
-- UI/UX orisinal NeXa: palet malam biru-ungu dengan aksen amber, bukan meniru RikkaHub.
+- UI/UX orisinal NeXa: palet malam biru-ungu dengan aksen amber.
 - Perubahan yang menyentuh produksi atau branch `main` memerlukan persetujuan pemilik.
 
 Build release R8/non-debuggable sudah disiapkan, tetapi **APK unsigned tidak dapat dipasang langsung**. [Signing permanen](docs/signing-permanent.md) memakai keystore asli pemilik, empat GitHub Secrets dan pin sertifikat publik. Tidak ada key distribusi pengganti buatan CI. Pemilik Android dapat menggunakan [setup Termux](docs/signing-permanent.md#android-termux-provisioning-satu-kali) untuk membuat/menggunakan kembali key, memverifikasi backup terenkripsi dan mengisi Secrets langsung dari HP. Uji emulator QA tidak menjadikan artifact unsigned sebagai APK distribusi.
@@ -44,8 +44,8 @@ Build release R8/non-debuggable sudah disiapkan, tetapi **APK unsigned tidak dap
 - [Owner Console](docs/owner-console.md), [akses publik](docs/public-access.md), [MCP read-only](docs/mcp-readonly.md)
 - [Backup Android](docs/android-backup.md), [arsip lokal](docs/local-chat-archive.md), [Studio lokal](docs/studio-local.md)
 
-## Lisensi proyek pihak ketiga
+## Kepemilikan
 
-RikkaHub adalah proyek pihak ketiga berlisensi GPL-3.0. Proyek ini tidak menyalin source code RikkaHub; hanya mengadopsi konsep umum produk chat AI (multi-provider, percakapan, katalog model) yang diimplementasikan ulang dari nol.
+NeXa Dev adalah aplikasi resmi milik pemiliknya sendiri. Tidak untuk distribusi publik.
 
 Tidak ada credential production, keystore distribusi atau provider secret yang boleh disimpan di repository, APK, chat atau artifact publik.

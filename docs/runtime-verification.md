@@ -1,6 +1,6 @@
 # NeXa Dev: gerbang uji sandbox dan integrasi model
 
-NeXa Dev (`com.nexa.f`) dan NeXa publik adalah aplikasi berbeda. Build sandbox hanya memakai jawaban sintetis. Workflow `NeXa Dev emulator smoke` memasang debug APK dari commit yang diuji, memeriksa API emulator aktual, lalu menguji perbandingan buta, penilaian, detail riwayat, kebijakan model, dan penyimpanan setelah proses aplikasi dihentikan. Uji berjalan pada Android API 26 dan 35, terpisah dari workflow build dan verifikasi tanda tangan. Hasil emulator tidak menggantikan uji perangkat fisik.
+NeXa Dev (`com.nexa.dev`) dan NeXa publik adalah aplikasi berbeda. Build sandbox hanya memakai jawaban sintetis. Workflow `NeXa Dev emulator smoke` memasang debug APK dari commit yang diuji, memeriksa API emulator aktual, lalu menguji perbandingan buta, penilaian, detail riwayat, kebijakan model, dan penyimpanan setelah proses aplikasi dihentikan. Uji berjalan pada Android API 26 dan 35, terpisah dari workflow build dan verifikasi tanda tangan. Hasil emulator tidak menggantikan uji perangkat fisik.
 
 ## Tahap berikutnya: Xemarux di staging
 

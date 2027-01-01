@@ -8,8 +8,8 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-JAVA = ROOT / 'app' / 'src' / 'main' / 'java' / 'com' / 'nexa' / 'f'
-FIXTURE = ROOT / 'app' / 'src' / 'jobFixture' / 'java' / 'com' / 'nexa' / 'f'
+JAVA = ROOT / 'app' / 'src' / 'main' / 'java' / 'com' / 'nexa' / 'dev'
+FIXTURE = ROOT / 'app' / 'src' / 'jobFixture' / 'java' / 'com' / 'nexa' / 'dev'
 MANIFEST = ROOT / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
 
 

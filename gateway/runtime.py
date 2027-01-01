@@ -4,6 +4,7 @@ import re
 
 from .dev_access import DevGateway
 from .jobs import Jobs
+from .model_router import ModelRouter
 from .operations import with_health, with_metrics
 from .orchestrator import Orchestrator
 from .provider_router import LOCAL_PREFIX, LocalProvider, OwnerModels
@@ -15,7 +16,7 @@ from .xemarux import Xemarux
 class GatewayRuntime:
     def __init__(self, *, owner_subject, verifier, provider, jobs, policy_models=None,
                  public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False,
-                 local_provider=None):
+                 local_provider=None, model_tiers=None):
         if provider is None and local_provider is None:
             raise ValueError('At least one provider is required')
         if public_enabled and (provider is None or policy_models is None):
@@ -26,7 +27,12 @@ class GatewayRuntime:
         self.jobs = jobs
         self.worker_heartbeat = WorkerHeartbeat(jobs)
         self.public_enabled = public_enabled
-        self.orchestrator = Orchestrator(jobs)
+        self.model_router = None
+        if model_tiers is not None:
+            if not isinstance(model_tiers, dict):
+                raise ValueError('model_tiers must map tier -> ordered model IDs')
+            self.model_router = ModelRouter(self.provider.catalog, model_tiers)
+        self.orchestrator = Orchestrator(jobs, router=self.model_router)
         self.public_policy = None
         if policy_models is not None:
             from .public_policy import PublicPolicy
@@ -121,6 +127,28 @@ def _approved(value, name):
     return models
 
 
+def _tiers(value):
+    """Optional NEXA_MODEL_TIERS config: 'cheap=a,b;standard=c;strong=d'."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > 4096:
+        raise RuntimeError('NEXA_MODEL_TIERS must be a bounded non-empty string')
+    tiers = {}
+    for group in value.split(';'):
+        group = group.strip()
+        if not group:
+            continue
+        name, sep, models = group.partition('=')
+        if not sep or not models.strip():
+            raise RuntimeError('NEXA_MODEL_TIERS must be tier=model[,model] pairs')
+        if name in tiers:
+            raise RuntimeError('NEXA_MODEL_TIERS has a duplicate tier')
+        tiers[name] = [item.strip() for item in models.split(',') if item.strip()]
+    if not tiers:
+        raise RuntimeError('NEXA_MODEL_TIERS is empty')
+    return tiers
+
+
 def create_runtime(environ=None):
     environ = os.environ if environ is None else environ
     owner = _required(environ, 'NEXA_OWNER_SUBJECT')
@@ -167,12 +195,13 @@ def create_runtime(environ=None):
     if not os.path.isabs(database):
         raise RuntimeError('NEXA_JOBS_DB must be an absolute file path')
     max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
+    tiers = _tiers(environ.get('NEXA_MODEL_TIERS'))
     return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,
                           jobs=Jobs(database, max_active=max_active),
                           policy_models=models if flag == '1' else None,
                           public_enabled=public == '1', worker_required=worker == '1',
                           worker_max_age=worker_max_age, mcp_enabled=mcp == '1',
-                          local_provider=local)
+                          local_provider=local, model_tiers=tiers)
 
 
 def create_application():

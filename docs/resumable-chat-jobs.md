@@ -19,6 +19,6 @@ Token hanya di memori. `401` saat cek mengosongkan sesi lokal tetapi mempertahan
 
 [CI commit `84a8dbd`](https://github.com/keeyx666/NeXa-Dev/actions/runs/52868424344) lulus pada API 26 dan 35: force-stop saat worker berjalan, pemulihan UUID dan balasan yang sama, hanya satu POST pembuatan per job, balasan POST yang hilang, akses ditolak (`401` dan `404`), jeda lokal, cancel, dan hasil terlambat yang dibuang.
 
-CI memakai APK `com.nexa.f.fixture`, SQLite sementara dan provider sintetis di `127.0.0.1:18765` melalui `adb reverse`; bukan bukti konektivitas Xemarux. APK debug dan release biasa tetap memakai HTTPS `api.hainexa.com`. Untuk opsi staging dan backup, lihat [gateway runtime](gateway-runtime.md).
+CI memakai APK `com.nexa.dev.fixture`, SQLite sementara dan provider sintetis di `127.0.0.1:18765` melalui `adb reverse`; bukan bukti konektivitas Xemarux. APK debug dan release biasa tetap memakai HTTPS `api.hainexa.com`. Untuk opsi staging dan backup, lihat [gateway runtime](gateway-runtime.md).
 
 Tes backend dari root: `python -m unittest discover -s checks -p 'test_gateway_jobs*.py' -v`.

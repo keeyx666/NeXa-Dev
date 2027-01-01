@@ -2,7 +2,7 @@
 import argparse
 import emulator_smoke as ui
 
-APP = 'com.nexa.f.fixture'
+APP = 'com.nexa.dev.fixture'
 
 
 def run(api):
@@ -14,11 +14,11 @@ def run(api):
             ('StudioBackupInstrumentation', 'studio_backup_fixture=PASS roundtrip rollback isolation utf8 limits interrupted additive cold-reopen'),
             ('PortableBackupInstrumentation', 'portable_backup_fixture=PASS roundtrip multi-chunk rollback wrong-password truncation cold-reopen'),
         ):
-            result = ui.adb('shell', 'am', 'instrument', '-w', APP + '/com.nexa.f.' + instrumentation, timeout=120)
+            result = ui.adb('shell', 'am', 'instrument', '-w', APP + '/com.nexa.dev.' + instrumentation, timeout=120)
             print(result, flush=True)
             assert marker in result, result
             assert 'INSTRUMENTATION_CODE: -1' in result, result
-        ui.APP, ui.ACTIVITY = APP, APP + '/com.nexa.f.ChatActivity'
+        ui.APP, ui.ACTIVITY = APP, APP + '/com.nexa.dev.ChatActivity'
         ui.launch()
         ui.tap('Arsip')
         ui.expect('Arsip NeXa Dev')

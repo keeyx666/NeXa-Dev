@@ -60,7 +60,7 @@ def encrypted_backup(destination, store_data, alias, store_password, key_passwor
         'alias': alias, 'store_password': store_password, 'key_password': key_password,
     }).encode('utf-8')
     metadata = (json.dumps({
-        'package': 'com.nexa.f', 'certificate_sha256': pin, 'alias': alias,
+        'package': 'com.nexa.dev', 'certificate_sha256': pin, 'alias': alias,
     }, indent=2) + '\n').encode('utf-8')
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode='w', format=tarfile.USTAR_FORMAT) as tar:
@@ -147,6 +147,7 @@ def main():
     mode.add_argument('--new', action='store_true', help='Create FIRST permanent key only, not a replacement')
     mode.add_argument('--existing', type=Path, help='Reuse the ORIGINAL distribution keystore')
     mode.add_argument('--resume', action='store_true', help='Reuse a key and credentials already saved in --directory')
+    mode.add_argument('--status', action='store_true', help='Read-only: report which signing secrets and pin are set, then exit')
     parser.add_argument('--directory', type=Path, default=Path.home() / '.local/share/nexa-signing/permanent-v1')
     parser.add_argument('--alias', default='nexa-dev-release')
     parser.add_argument('--replace-secrets', action='store_true', help='Explicitly replace existing secrets with the SAME pinned key')
@@ -162,6 +163,15 @@ def main():
             if backup.exists() or not backup.parent.is_dir() or not shutil.which('age') or not sys.stdin.isatty():
                 raise ValueError('A new writable backup filename, age and interactive terminal are required')
         existing = json.loads(run(['gh', 'secret', 'list', '--repo', REPO, '--json', 'name']))
+        if options.status:
+            present = {item['name'] for item in existing}
+            for name in NAMES:
+                print(name + ': ' + ('configured' if name in present else 'MISSING'))
+            pin = current_pin()
+            print('NEXA_RELEASE_CERT_SHA256: ' + (pin if pin else 'MISSING'))
+            complete = all(name in present for name in NAMES) and bool(pin)
+            print('status: ' + ('READY (signed release possible)' if complete else 'NOT READY'))
+            return 0 if complete else 1
         replacing = set(NAMES).intersection(item['name'] for item in existing)
         original_pin = current_pin()
         if options.new and (original_pin or replacing):
@@ -172,7 +182,7 @@ def main():
             store, options.alias, password, key_password = load_local_key(options.directory)
         if not options.alias or options.alias != options.alias.strip() or any(c in options.alias for c in '\r\n'):
             raise ValueError('Invalid key alias')
-        print('Target: ' + REPO + ' / com.nexa.f')
+        print('Target: ' + REPO + ' / com.nexa.dev')
         print('A different key CANNOT update an existing installation. Never uninstall to force an update.')
         confirmation = 'CREATE FIRST PERMANENT KEY' if options.new else 'REUSE ORIGINAL KEY'
         if input('Type ' + confirmation + ' to continue: ').strip() != confirmation:
@@ -213,7 +223,7 @@ def main():
             raise ValueError('Certificate mismatch. This tool never rotates the owner signing identity')
         if directory:
             private_file(directory / 'signing-public.json', (json.dumps({
-                'package': 'com.nexa.f', 'certificate_sha256': pin, 'alias': options.alias,
+                'package': 'com.nexa.dev', 'certificate_sha256': pin, 'alias': options.alias,
             }, indent=2) + '\n').encode('utf-8'))
             print('Private backup created in: ' + str(directory))
         if options.encrypted_backup:

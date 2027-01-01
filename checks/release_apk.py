@@ -36,9 +36,9 @@ def application_flags(xmltree):
 
 def verify_manifest(badging, xmltree):
     expected = (
-        "package: name='com.nexa.f' ", "application-label:'NeXa Dev'",
+        "package: name='com.nexa.dev' ", "application-label:'NeXa Dev'",
         "sdkVersion:'26'", "targetSdkVersion:'35'",
-        "launchable-activity: name='com.nexa.f.ChatActivity'",
+        "launchable-activity: name='com.nexa.dev.ChatActivity'",
     )
     for item in expected:
         if item not in badging:
@@ -116,7 +116,7 @@ def main():
     (options.out / 'badging.txt').write_text(badging, encoding='utf-8')
     (options.out / 'manifest.txt').write_text(xmltree, encoding='utf-8')
     (options.out / 'signing-status.txt').write_text(status + '\n', encoding='utf-8')
-    metadata = {'package': 'com.nexa.f', 'variant': 'release', 'signing': status,
+    metadata = {'package': 'com.nexa.dev', 'variant': 'release', 'signing': status,
                 'certificate_sha256': pin, 'application_flags': flags,
                 'apk_sha256': hashlib.sha256(options.apk.read_bytes()).hexdigest()}
     (options.out / 'release-verification.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')

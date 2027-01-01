@@ -17,8 +17,8 @@ class SmokeHierarchyTests(unittest.TestCase):
         root = ET.fromstring('''<hierarchy>
             <node package="com.android.launcher3" text="NeXa Dev" bounds="[0,0][300,80]" />
             <node text="NeXa Dev" bounds="[0,80][300,160]" />
-            <node package="com.nexa.f" text="NeXa Dev" bounds="[10,20][10,80]" />
-            <node package="com.nexa.f" text="NeXa Dev" bounds="[20,40][200,80]" />
+            <node package="com.nexa.dev" text="NeXa Dev" bounds="[10,20][10,80]" />
+            <node package="com.nexa.dev" text="NeXa Dev" bounds="[20,40][200,80]" />
         </hierarchy>''')
         with patch.object(smoke, 'snapshot', return_value=root):
             self.assertIs(smoke.expect('NeXa Dev'), root[3])

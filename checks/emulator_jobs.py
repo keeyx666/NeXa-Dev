@@ -4,7 +4,7 @@ import argparse
 import emulator_smoke as ui
 from job_fixture import COLLECTION, EXPIRED, MODEL, OTHER, OWNER, PORT, eventually, serve
 
-APP = 'com.nexa.f.fixture'
+APP = 'com.nexa.dev.fixture'
 EDIT = 'android.widget.EditText'
 MODE = 'Simpan job di server agar bisa dilanjutkan'
 OFFLINE = 'Offline · Hanya di perangkat'
@@ -152,7 +152,7 @@ def run(api, apk):
     assert ui.adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
     assert ui.adb('shell', 'getprop', 'ro.build.version.sdk') == str(api)
     ui.APP = APP
-    ui.ACTIVITY = APP + '/com.nexa.f.ChatActivity'
+    ui.ACTIVITY = APP + '/com.nexa.dev.ChatActivity'
     ui.adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
     assert 'Success' in ui.adb('install', '-r', apk, timeout=90)
     assert 'Success' in ui.adb('shell', 'pm', 'clear', APP)

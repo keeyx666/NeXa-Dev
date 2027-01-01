@@ -46,7 +46,7 @@ jobs:
           python -m unittest discover -s checks -p 'test_gateway_jobs*.py' -v
           mkdir -p "$RUNNER_TEMP/lab-check"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/lab-check" app/src/main/java/com/nexa/dev/Lab.java checks/LabCheck.java
-          java -cp "$RUNNER_TEMP/lab-check" com.nexa.f.LabCheck
+          java -cp "$RUNNER_TEMP/lab-check" com.nexa.dev.LabCheck
       - name: Prepare permanent signing or an explicitly unsigned audit
         id: signing
         env:

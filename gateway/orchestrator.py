@@ -113,7 +113,7 @@ def _budget(value):
 class Orchestrator:
     """Durable autonomous task ledger. Owner approval is explicit, never inferred."""
 
-    def __init__(self, jobs, *, clock=time.time, scope=None):
+    def __init__(self, jobs, *, clock=time.time, scope=None, router=None):
         if not isinstance(jobs, Jobs):
             raise TypeError('Jobs ledger required')
         if scope is not None and not _task_id(scope):
@@ -121,6 +121,7 @@ class Orchestrator:
         self.jobs = jobs
         self.clock = clock
         self.scope = scope
+        self.router = router
         with jobs.transaction() as db:
             db.execute('''CREATE TABLE IF NOT EXISTS nexa_tasks (
                 task_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, owner TEXT NOT NULL,
@@ -335,8 +336,17 @@ class Orchestrator:
                 if task['tokens_used'] + STEP_TOKENS > task['budget']:
                     self._finish(task_id, 'failed', 'budget_exceeded')
                     return True
+                messages = _messages(task, row, phase)
+                model = 'orchestrator'
+                if self.router is not None:
+                    try:
+                        candidate, _reason = self.router.decide(messages)
+                    except ValueError:
+                        candidate = None
+                    if candidate is not None and allows(task['owner'], candidate) is True:
+                        model = candidate
                 try:
-                    output = generate('orchestrator', _messages(task, row, phase))
+                    output = generate(model, messages)
                 except ProviderUnavailable:
                     # An outage pauses instead of failing: resume later, never duplicate a step.
                     with self.jobs.transaction() as db:
@@ -360,7 +370,8 @@ class Orchestrator:
                                (units, (task['current_phase'] + 1) % len(PHASES),
                                 json.dumps(results, separators=(',', ':')), self.clock(), task_id))
                     self._audit(db, task_id, phase, 'orchestrator', 'step_done',
-                                json.dumps({'task': row['id'], 'agent': row['agent']}, separators=(',', ':')))
+                                json.dumps({'task': row['id'], 'agent': row['agent'],
+                                            'model': model}, separators=(',', ':')))
                 progress = True
                 if task['steps_used'] + 1 >= MAX_STEPS:
                     self._finish(task_id, 'succeeded')

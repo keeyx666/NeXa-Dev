@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 
 import emulator_smoke as ui
 
-APP = 'com.nexa.f.fixture'
+APP = 'com.nexa.dev.fixture'
 PREFS = 'shared_prefs/nexa_chat.xml'
 DB = 'databases/nexa_chat.db'
 TITLE = 'Arsip uji'
@@ -131,7 +131,7 @@ def exercise():
 def run(api):
     assert ui.adb('shell', 'getprop', 'ro.kernel.qemu') == '1', 'Use a disposable CI emulator'
     assert ui.adb('shell', 'getprop', 'ro.build.version.sdk') == str(api)
-    ui.APP, ui.ACTIVITY = APP, APP + '/com.nexa.f.ChatActivity'
+    ui.APP, ui.ACTIVITY = APP, APP + '/com.nexa.dev.ChatActivity'
     assert 'Success' in ui.adb('shell', 'pm', 'clear', APP)
     try:
         exercise()

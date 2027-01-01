@@ -27,7 +27,16 @@ pkg install -y python openjdk-17 gh age
 if ! gh auth status --hostname github.com >/dev/null 2>&1; then
   gh auth login --hostname github.com --git-protocol https --web
 fi
-echo "Repository: keeyx666/NeXa-Dev; package: com.nexa.f"
+echo "Repository: keeyx666/NeXa-Dev; package: com.nexa.dev"
+echo "Branch aktif: NeXa-Dev-Final"
+
+# Check if signing already exists
+if python3 "$script_dir/signing_setup.py" --status >/dev/null 2>&1; then
+  echo "Status: Signing sudah dikonfigurasi. Build signed akan menggunakan kunci yang ada."
+else
+  echo "Status: Signing belum dikonfigurasi. Perlu buat kunci baru."
+fi
+
 downloads="$HOME/storage/downloads"
 if [[ ! -d "$downloads" || ! -w "$downloads" ]]; then
   termux-setup-storage

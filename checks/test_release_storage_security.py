@@ -33,7 +33,7 @@ class StorageSecurityContractTests(unittest.TestCase):
 
     def test_owner_console_is_gated_by_device_verification(self):
         """Owner controls must never render without platform device verification."""
-        java = APP / "src/main/java/com/nexa/f"
+        java = APP / "src/main/java/com/nexa/dev"
         access = (java / "OwnerAccess.java").read_text()
         # The gate uses the platform prompt; the app never handles a credential.
         self.assertIn("BiometricPrompt", access)
@@ -54,7 +54,7 @@ class StorageSecurityContractTests(unittest.TestCase):
         self.assertIn("lockOnBackground", owner)
 
     def test_vault_wiring(self):
-        java = APP / "src/main/java/com/nexa/f"
+        java = APP / "src/main/java/com/nexa/dev"
         for name in ("ChatArchive.java", "StudioStore.java"):
             self.assertIn("extends VaultDatabase", (java / name).read_text())
         vault = (java / "VaultDatabase.java").read_text()
@@ -64,5 +64,5 @@ class StorageSecurityContractTests(unittest.TestCase):
         self.assertIn('&& !forceEncrypted', vault)
         self.assertIn('BuildConfig.APPLICATION_ID.endsWith(".fixture")', vault)
         self.assertIn("net.zetetic:sqlcipher-android:4.22.0@aar", (APP / "build.gradle").read_text())
-        fixture = APP / "src/jobFixture/java/com/nexa/f"
+        fixture = APP / "src/jobFixture/java/com/nexa/dev"
         self.assertIn("VaultInstrumentationCheck.run(getTargetContext())", (fixture / "BackupInstrumentation.java").read_text())

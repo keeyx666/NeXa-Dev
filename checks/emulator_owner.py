@@ -6,7 +6,7 @@ from job_fixture import MODEL, OTHER, OWNER, PORT, SUBJECT, serve
 from gateway.dev_access import DevGateway
 from gateway.public_policy import ROOT, PublicPolicy, with_public_policy
 
-APP = 'com.nexa.f.fixture'
+APP = 'com.nexa.dev.fixture'
 EDIT = 'android.widget.EditText'
 
 
@@ -102,7 +102,7 @@ def exercise(fixture):
 def run(api):
     assert ui.adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
     assert ui.adb('shell', 'getprop', 'ro.build.version.sdk') == str(api)
-    ui.APP, ui.ACTIVITY = APP, APP + '/com.nexa.f.ChatActivity'
+    ui.APP, ui.ACTIVITY = APP, APP + '/com.nexa.dev.ChatActivity'
     endpoint = f'tcp:{PORT}'
     with serve() as fixture:
         ui.adb('reverse', '--no-rebind', endpoint, endpoint)

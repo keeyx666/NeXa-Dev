@@ -1,7 +1,7 @@
-package com.nexa.f;
+package com.nexa.dev;
 
 import java.util.EnumSet;
-import static com.nexa.f.Lab.*;
+import static com.nexa.dev.Lab.*;
 
 public class LabCheck {
     public static void main(String[] args) {

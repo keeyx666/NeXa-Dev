@@ -9,6 +9,8 @@ from .operations import with_health, with_metrics
 from .orchestrator import Orchestrator
 from .provider_router import LOCAL_PREFIX, LocalProvider, OwnerModels
 from .ratelimit import RateLimiter
+from .revocation import SessionRevocations
+from .revocation_api import with_session_revocation
 from .session import SessionVerifier
 from .worker_health import WorkerHeartbeat
 from .xemarux import Xemarux
@@ -41,6 +43,7 @@ class GatewayRuntime:
         self.rate_limiter = None
         if rate_limit_per_minute:
             self.rate_limiter = RateLimiter(rate_limit_per_minute, window=60.0)
+        self.revocations = getattr(verifier, '_revocations', None)
         self.gateway = DevGateway(
             jobs, owner_subject=owner_subject, authenticate=self._authenticate_owner,
             active_models=self.provider.catalog, model_active=self.provider.active,
@@ -62,6 +65,9 @@ class GatewayRuntime:
                     'public_attachments': False, 'public_workspaces': False,
                     'mcp_read_only': True, 'mcp_external_servers': False},
                 revision=lambda: self.public_policy.current()['revision'] if self.public_policy else 0)
+        if self.revocations is not None:
+            app = with_session_revocation(app, authorize=self._authenticate_owner,
+                                          revocations=self.revocations, verifier=verifier)
         from .chat_jobs_api import _BEARER
         from .dev_access import _reply
 
@@ -159,7 +165,12 @@ def create_runtime(environ=None):
     owner = _required(environ, 'NEXA_OWNER_SUBJECT')
     if len(owner) > 256 or not owner.isprintable():
         raise RuntimeError('NEXA_OWNER_SUBJECT is invalid')
-    verifier = SessionVerifier(_required(environ, 'NEXA_SESSION_SECRET'))
+    database = _required(environ, 'NEXA_JOBS_DB')
+    if not os.path.isabs(database):
+        raise RuntimeError('NEXA_JOBS_DB must be an absolute file path')
+    revocations = SessionRevocations(database)
+    verifier = SessionVerifier(_required(environ, 'NEXA_SESSION_SECRET'),
+                               revocations=revocations)
     flag = environ.get('NEXA_OWNER_POLICY', '0')
     public = environ.get('NEXA_PUBLIC_API', '0')
     worker = environ.get('NEXA_WORKER_REQUIRED', '0')
@@ -197,9 +208,6 @@ def create_runtime(environ=None):
         if any(model.startswith(LOCAL_PREFIX) for model in models):
             raise RuntimeError('NEXA_APPROVED_MODELS cannot use the owner-local namespace')
         provider = Xemarux(_required(environ, 'XEMARUX_API_KEY'), models)
-    database = _required(environ, 'NEXA_JOBS_DB')
-    if not os.path.isabs(database):
-        raise RuntimeError('NEXA_JOBS_DB must be an absolute file path')
     max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
     tiers = _tiers(environ.get('NEXA_MODEL_TIERS'))
     return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,

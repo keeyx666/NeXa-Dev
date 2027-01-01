@@ -84,6 +84,7 @@ final class GatewayJobClient {
                 try (OutputStream output = connection.getOutputStream()) { output.write(body); }
             }
             int status = connection.getResponseCode();
+            TlsPinning.verify(connection);
             if (status != expected) throw new JobHttpException(status);
             String type = connection.getContentType();
             if (type == null || !"application/json".equalsIgnoreCase(type.split(";", 2)[0].trim())) {

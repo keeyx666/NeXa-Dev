@@ -35,7 +35,7 @@ public final class OwnerControlActivity extends Activity {
     private static final int TEXT = 0xfff3f6f7, MUTED = 0xffb1bcc6, MINT = 0xff79e5c2, WARN = 0xffffbc93;
 
     private static final String[] PAGES = {
-            "Izin", "Pengetahuan", "Otomasi", "Biaya", "Flag"};
+            "Izin", "Scope", "Pengetahuan", "Otomasi", "Biaya", "Flag"};
 
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> new Thread(r, "nexa-owner-control"));
     private OwnerControlClient client;
@@ -164,12 +164,14 @@ public final class OwnerControlActivity extends Activity {
         scroll.addView(body);
         heading(body, PAGES[page], 30);
         text(body, page == 0 ? "Izin agent yang dibatasi scope dan waktu."
-                : page == 1 ? "Dokumen pengetahuan lokal per workspace."
-                : page == 2 ? "Jadwal otomatis dengan slot atomik."
-                : page == 3 ? "Anggaran biaya per subject."
+                : page == 1 ? "Buat dan cabut izin dengan scope eksplisit."
+                : page == 2 ? "Dokumen pengetahuan lokal per workspace."
+                : page == 3 ? "Jadwal otomatis dengan slot atomik."
+                : page == 4 ? "Anggaran biaya per subject."
                 : "Flag server dengan rollout dan kill switch.", 15, MUTED);
-        if (page == 0) permissions(); else if (page == 1) knowledge();
-        else if (page == 2) automation(); else if (page == 3) cost(); else flags();
+        if (page == 0) permissions(); else if (page == 1) scope();
+        else if (page == 2) knowledge(); else if (page == 3) automation();
+        else if (page == 4) cost(); else flags();
 
         LinearLayout nav = layout(true);
         root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
@@ -278,6 +280,110 @@ public final class OwnerControlActivity extends Activity {
                 throw new RuntimeException(failure);
             }
         }));
+    }
+
+    private EditText field(LinearLayout parent, String hint, String value, int inputType) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setHint(hint);
+        e.setText(value);
+        e.setInputType(inputType);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(MUTED);
+        e.setTextSize(14);
+        e.setBackground(shape(SURFACE, 10, LINE));
+        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        parent.addView(e, lp);
+        return e;
+    }
+
+    private void scope() {
+        EditText actor = field(body, "Actor (mis. developer)", "developer", InputType.TYPE_CLASS_TEXT);
+        EditText action = field(body, "Action (read, write_file, commit, push, ...)", "read", InputType.TYPE_CLASS_TEXT);
+        EditText scope = field(body, "Scope (mis. repo:nexa-dev)", "repo:nexa-dev", InputType.TYPE_CLASS_TEXT);
+        EditText ttl = field(body, "TTL detik (60-604800)", "600", InputType.TYPE_CLASS_NUMBER);
+        button(body, "Buat izin", true, () -> {
+            final String a = actor.getText().toString().trim();
+            final String act = action.getText().toString().trim();
+            final String sc = scope.getText().toString().trim();
+            final String t = ttl.getText().toString().trim();
+            if (a.isEmpty() || act.isEmpty() || sc.isEmpty() || t.isEmpty()) {
+                notice = "Actor, action, scope dan TTL wajib diisi.";
+                render();
+                return;
+            }
+            final int seconds;
+            try {
+                seconds = Integer.parseInt(t);
+            } catch (NumberFormatException failure) {
+                notice = "TTL harus angka detik.";
+                render();
+                return;
+            }
+            call("Membuat izin", () -> {
+                try {
+                    client.post("/permissions", bearer, new JSONObject()
+                            .put("actor", a).put("action", act)
+                            .put("scope", sc).put("ttl_seconds", seconds));
+                } catch (Exception failure) {
+                    throw new RuntimeException(failure);
+                }
+            });
+        });
+        button(body, "Muat izin", false, () -> call("Memuat izin", () -> {
+            try {
+                JSONObject result = client.get("/permissions", bearer);
+                JSONArray grants = result.optJSONArray("grants");
+                final StringBuilder summary = new StringBuilder();
+                if (grants != null) {
+                    for (int i = 0; i < grants.length(); i++) {
+                        JSONObject g = grants.optJSONObject(i);
+                        if (g == null) continue;
+                        summary.append(g.optString("grant_id")).append(" · ")
+                                .append(g.optString("actor")).append(" · ")
+                                .append(g.optString("action")).append(" · ")
+                                .append(g.optString("scope"))
+                                .append(g.optBoolean("expired") ? " · kedaluwarsa" : "")
+                                .append('\n');
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    notice = summary.length() == 0 ? "Belum ada izin." : summary.toString();
+                    render();
+                });
+            } catch (Exception failure) {
+                throw new RuntimeException(failure);
+            }
+        }));
+        button(body, "Cabut izin", false, () -> {
+            EditText id = new EditText(this);
+            id.setSingleLine(true);
+            id.setHint("grant_id");
+            id.setInputType(InputType.TYPE_CLASS_TEXT);
+            id.setSaveEnabled(false);
+            new AlertDialog.Builder(this).setTitle("Cabut izin")
+                    .setMessage("Masukkan grant_id yang akan dicabut.")
+                    .setView(id).setNegativeButton("Batal", null)
+                    .setPositiveButton("Cabut", (d, w) -> {
+                        final String grantId = id.getText().toString().trim();
+                        if (grantId.isEmpty()) {
+                            notice = "grant_id wajib diisi.";
+                            render();
+                            return;
+                        }
+                        call("Mencabut izin", () -> {
+                            try {
+                                client.delete("/permissions", bearer,
+                                        new JSONObject().put("grant_id", grantId));
+                            } catch (Exception failure) {
+                                throw new RuntimeException(failure);
+                            }
+                        });
+                    }).show();
+        });
     }
 
     private void knowledge() {

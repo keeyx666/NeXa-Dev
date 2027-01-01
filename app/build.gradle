@@ -13,6 +13,14 @@ if (signingValues != 0 && signingValues != releaseSigning.size()) {
 }
 def hasReleaseSigning = signingValues == releaseSigning.size()
 
+// Optional SPKI pins for the gateway certificate chain. Empty means the
+// platform TLS validation is the only check. Populated from CI variables so
+// the pins are never hardcoded in source.
+def tlsPins = System.getenv('NEXA_TLS_PINS') ?: ''
+if (tlsPins.contains('"') || tlsPins.contains('\\') || tlsPins.contains('\n')) {
+    throw new GradleException('NEXA_TLS_PINS contains characters that cannot be embedded in BuildConfig.')
+}
+
 android {
     namespace 'com.nexa.dev'
     compileSdk 36
@@ -23,6 +31,7 @@ android {
         versionCode 4
         versionName '0.4.0'
         buildConfigField 'String', 'JOB_ORIGIN', '"https://api.hainexa.com"'
+        buildConfigField 'String', 'TLS_PINS', '"' + tlsPins + '"'
     }
     buildFeatures { buildConfig true }
     signingConfigs {

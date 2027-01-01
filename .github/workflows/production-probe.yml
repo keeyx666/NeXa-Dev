@@ -1,7 +1,7 @@
 name: NeXa production read-only gate
 on:
   push:
-    branches: [mega-batch/nexa-dev-rebuild]
+    branches: [mega-batch/nexa-dev-rebuild, NeXaF]
     paths:
       - 'scripts/gateway_probe*.py'
       - '.github/workflows/production-probe.yml'
@@ -23,5 +23,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Run read-only production probe
-        run: python scripts/gateway_probe.py --host api.hainexa.com --read-only
+      - name: Run fixed-host HTTPS gate and persist evidence before exit
+        run: python -m scripts.gateway_probe_report
+      - name: Preserve sanitized evidence even when the production gate fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeXa-production-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          path: production-evidence/
+          if-no-files-found: error
+          retention-days: 14

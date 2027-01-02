@@ -233,7 +233,7 @@ public final class AstraActivity extends OwnerAccess {
                 if (!complete) state = "interrupted";
                 // Count the visible text with Qwen's own tokenizer, not the number of callbacks.
                 turn.reply.usage(engine.countTextTokens(turn.reply.text()));
-                message = complete ? turn.reply.summary(SystemClock.elapsedRealtime()) : "Batas 512 token tercapai.";
+                message = complete ? turn.reply.summary(SystemClock.elapsedRealtime()) : "Batas 4096 token tercapai.";
             } catch (CancellationException e) {
                 state = "interrupted"; message = "Balasan dihentikan.";
             } catch (AstraPrompt.TooLong e) {

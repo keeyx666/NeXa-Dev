@@ -7,7 +7,7 @@ import org.json.JSONObject;
 
 /** Fixed Qwen3 non-thinking template. Only retain previous complete turn pairs that fit. */
 final class AstraPrompt {
-    static final int CONTEXT = 3072, OUTPUT = 512, LIMIT = CONTEXT - OUTPUT - 32;
+    static final int CONTEXT = 16384, OUTPUT = 4096, LIMIT = CONTEXT - OUTPUT - 32;
     static final String SYSTEM = "<|im_start|>system\nKamu Astra, asisten lokal NeXa Dev. Jawab singkat dan akurat dalam bahasa pengguna. "
             + "Jangan mengaku telah membuka internet, mengubah berkas, atau menjalankan perintah.<|im_end|>\n";
     static final String ANSWER = "<|im_start|>assistant\n<think>\n\n</think>\n\n";

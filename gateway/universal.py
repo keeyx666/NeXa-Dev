@@ -1,10 +1,11 @@
-"""Adapter universal owner-only: Claude (Anthropic) dan Gemini (Google).
+"""Adapter universal owner-only: Claude, Gemini, DeepSeek, Grok, Qwen lokal.
 
 Dipakai sebagai fallback eksplisit di OwnerModels; kredensial hanya di server.
 """
 from contextlib import closing, contextmanager
 from http.client import HTTPSConnection
 import json
+import os
 from time import monotonic
 
 from .dev_access import ProviderRateLimited, _valid_model
@@ -14,6 +15,9 @@ from .validation import strict_json
 
 class _Base:
     HOST = ''
+    BASE_PATH = '/v1/messages'
+    MODELS_PATH = '/v1/models'
+
     def __init__(self, api_key, approved, *, connect=HTTPSConnection, deadline=240):
         if (not isinstance(api_key, str) or not 1 <= len(api_key) <= 4096
                 or not api_key.isascii() or not api_key.isprintable() or ' ' in api_key):
@@ -60,7 +64,6 @@ class _Base:
 
     @staticmethod
     def _sse(response, deadline):
-        """Yield payload string data SSE until EOF or deadline."""
         data = []
         while True:
             if monotonic() >= deadline:
@@ -84,27 +87,8 @@ class _Base:
             if field == b'data':
                 data.append(value.decode('utf-8'))
 
-    def active_models(self):
-        raise NotImplementedError
-
-    def stream(self, model, messages, tools=None, tool_sink=None):
-        raise NotImplementedError
-
-    def generate(self, model, messages, tools=None, tool_sink=None):
-        try:
-            return ''.join(self.stream(model, messages, tools=tools, tool_sink=tool_sink))
-        except ProviderRateLimited:
-            raise ProviderUnavailable from None
-
-
-class ClaudeProvider(_Base):
-    """Anthropic Claude Messages API (streaming SSE)."""
-    HOST = 'api.anthropic.com'
-    def _headers(self):
-        return {'x-api-key': self._key, 'anthropic-version': '2023-06-01'}
-
-    def active_models(self):
-        with self._open('GET', '/v1/models') as response:
+    def _active_models_openai(self):
+        with self._open('GET', self.MODELS_PATH) as response:
             raw = response.read(1024 * 1024 + 1)
             if len(raw) > 1024 * 1024:
                 raise ProviderUnavailable
@@ -120,15 +104,72 @@ class ClaudeProvider(_Base):
                 ids.add(name)
             return frozenset(self._approved.intersection(ids))
 
+    @staticmethod
+    def _chat(messages):
+        return [{'role': 'user' if m.get('role') != 'assistant' else 'assistant',
+                 'content': m.get('content', '')} for m in messages if m.get('role') != 'system']
+
+    def _stream_openai(self, model, messages):
+        system = '\n'.join(m['content'] for m in messages if m.get('role') == 'system')
+        chat = self._chat(messages)
+        if system:
+            chat = [{'role': 'system', 'content': system}] + chat
+        payload = {'model': model, 'max_tokens': 16384, 'stream': True, 'messages': chat}
+        deadline = monotonic() + self._deadline
+        with self._open('POST', self.BASE_PATH, payload) as response:
+            done = False
+            usage = None
+            for raw in self._sse(response, deadline):
+                tile = strict_json(raw)
+                if not isinstance(tile, dict):
+                    raise ProviderUnavailable
+                if tile.get('error'):
+                    raise ProviderUnavailable
+                choices = tile.get('choices') or []
+                if choices:
+                    delta = choices[0].get('delta') or {}
+                    if isinstance(delta.get('content'), str) and delta['content']:
+                        yield delta['content']
+                info = tile.get('usage') or {}
+                count = info.get('completion_tokens') or info.get('output_tokens')
+                if type(count) is int and 0 < count <= 10_000_000:
+                    usage = count
+                if choices and choices[0].get('finish_reason'):
+                    done = True
+            if not done:
+                raise ProviderUnavailable
+            return usage
+
+    def active_models(self):
+        raise NotImplementedError
+
+    def stream(self, model, messages, tools=None, tool_sink=None):
+        raise NotImplementedError
+
+    def generate(self, model, messages, tools=None, tool_sink=None):
+        try:
+            return ''.join(self.stream(model, messages, tools=tools, tool_sink=tool_sink))
+        except ProviderRateLimited:
+            raise ProviderUnavailable from None
+
+
+class ClaudeProvider(_Base):
+    HOST = 'api.anthropic.com'
+    BASE_PATH = '/v1/messages'
+
+    def _headers(self):
+        return {'x-api-key': self._key, 'anthropic-version': '2023-06-01'}
+
+    def active_models(self):
+        return self._active_models_openai()
+
     def stream(self, model, messages, tools=None, tool_sink=None):
         if model not in self._approved:
             raise PermissionError('Model not approved')
         if tools is not None:
             raise ProviderUnavailable
         system = '\n'.join(m['content'] for m in messages if m.get('role') == 'system')
-        chat = [{'role': 'user' if m.get('role') != 'assistant' else 'assistant',
-                 'content': m.get('content', '')} for m in messages if m.get('role') != 'system']
-        payload = {'model': model, 'max_tokens': 4096, 'stream': True, 'messages': chat}
+        payload = {'model': model, 'max_tokens': 16384, 'stream': True, 'messages': self._chat(messages)}
         if system:
             payload['system'] = system
         deadline = monotonic() + self._deadline
@@ -159,8 +200,8 @@ class ClaudeProvider(_Base):
 
 
 class GeminiProvider(_Base):
-    """Google Gemini generateContent (streaming SSE)."""
     HOST = 'generativelanguage.googleapis.com'
+
     def _headers(self):
         return {'x-goog-api-key': self._key}
 
@@ -196,11 +237,11 @@ class GeminiProvider(_Base):
                 continue
             role = 'model' if m.get('role') == 'assistant' else 'user'
             contents.append({'role': role, 'parts': [{'text': m.get('content', '')}]})
-        payload = {'contents': contents, 'generationConfig': {'maxOutputTokens': 4096}}
+        payload = {'contents': contents, 'generationConfig': {'maxOutputTokens': 16384}}
         if system:
             payload['systemInstruction'] = {'parts': [{'text': system}]}
-        path = '/v1beta/models/' + model + ':streamGenerateContent?alt=sse'
         deadline = monotonic() + self._deadline
+        path = '/v1beta/models/' + model + ':streamGenerateContent?alt=sse'
         with self._open('POST', path, payload) as response:
             done = False
             for raw in self._sse(response, deadline):
@@ -221,3 +262,60 @@ class GeminiProvider(_Base):
                         done = True
             if not done:
                 raise ProviderUnavailable
+
+
+class DeepSeekProvider(_Base):
+    HOST = 'api.deepseek.com'
+    BASE_PATH = '/v1/chat/completions'
+
+    def _headers(self):
+        return {'authorization': 'Bearer ' + self._key}
+
+    def active_models(self):
+        return self._active_models_openai()
+
+    def stream(self, model, messages, tools=None, tool_sink=None):
+        if model not in self._approved:
+            raise PermissionError('Model not approved')
+        return self._stream_openai(model, messages)
+
+
+class GrokProvider(_Base):
+    HOST = 'api.x.ai'
+    BASE_PATH = '/v1/chat/completions'
+
+    def _headers(self):
+        return {'authorization': 'Bearer ' + self._key}
+
+    def active_models(self):
+        return self._active_models_openai()
+
+    def stream(self, model, messages, tools=None, tool_sink=None):
+        if model not in self._approved:
+            raise PermissionError('Model not approved')
+        return self._stream_openai(model, messages)
+
+
+class QwenProvider(_Base):
+    """Qwen lokal via llama.cpp OpenAI-compatible server (default 127.0.0.1:8791)."""
+    BASE_PATH = '/v1/chat/completions'
+
+    def __init__(self, api_key, approved, *, connect=HTTPSConnection, deadline=240,
+                 host=None, port=None):
+        super().__init__(api_key, approved, connect=connect, deadline=deadline)
+        host = host or os.environ.get('NEXA_QWEN_HOST') or os.environ.get('NEXA_LOCAL_HOST') or '127.0.0.1'
+        port = port or int(os.environ.get('NEXA_LOCAL_PORT', '8791'))
+        if not 1 <= int(port) <= 65535:
+            raise ValueError('Invalid Qwen port')
+        self.HOST = host if ':' in host else str(host) + ':' + str(int(port))
+
+    def _headers(self):
+        return {'authorization': 'Bearer ' + self._key}
+
+    def active_models(self):
+        return self._active_models_openai()
+
+    def stream(self, model, messages, tools=None, tool_sink=None):
+        if model not in self._approved:
+            raise PermissionError('Model not approved')
+        return self._stream_openai(model, messages)

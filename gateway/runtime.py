@@ -14,7 +14,7 @@ from .revocation_api import with_session_revocation
 from .session import SessionVerifier
 from .worker_health import WorkerHeartbeat
 from .lucif import Lucif
-from .universal import ClaudeProvider, GeminiProvider
+from .universal import ClaudeProvider, GeminiProvider, DeepSeekProvider, GrokProvider, QwenProvider
 
 
 class GatewayRuntime:
@@ -315,10 +315,16 @@ def create_runtime(environ=None):
         return cls(api_key, approved)
     for key_name, models_name, cls in (
             ('NEXA_CLAUDE_API_KEY', 'NEXA_CLAUDE_MODELS', ClaudeProvider),
-            ('NEXA_GEMINI_API_KEY', 'NEXA_GEMINI_MODELS', GeminiProvider)):
+            ('NEXA_GEMINI_API_KEY', 'NEXA_GEMINI_MODELS', GeminiProvider),
+            ('NEXA_DEEPSEEK_API_KEY', 'NEXA_DEEPSEEK_MODELS', DeepSeekProvider),
+            ('NEXA_GROK_API_KEY', 'NEXA_GROK_MODELS', GrokProvider)):
         adapter = _extra('', cls, key_name, models_name)
         if adapter is not None:
             extras.append((adapter, ''))
+    qwen_models = environ.get('NEXA_QWEN_MODELS')
+    if qwen_models:
+        qwen_approved = _approved(_required(environ, 'NEXA_QWEN_MODELS'), 'NEXA_QWEN_MODELS')
+        extras.append((QwenProvider('local-qwen', qwen_approved), ''))
     max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
     tiers = _tiers(environ.get('NEXA_MODEL_TIERS'))
     return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,

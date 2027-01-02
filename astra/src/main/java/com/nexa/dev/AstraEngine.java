@@ -20,7 +20,7 @@ final class AstraEngine implements AutoCloseable {
 
     void load(File file) {
         if (model != null) return;
-        int threads = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() - 1));
+        int threads = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
         LlamaModel.setLogger(LogFormat.TEXT, (level, message) -> { });
         model = new LlamaModel(new ModelParameters().setOffline(true).setModel(file.getAbsolutePath())
                 .setFit(false).setGpuLayers(0).setThreads(threads).setThreadsBatch(threads)

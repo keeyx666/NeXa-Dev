@@ -544,7 +544,7 @@ public final class NeXaApp extends Activity {
         scroll.addView(body);
 
         text(body, "Nama provider", 14, C_MUTED, true);
-        EditText name = field(body, isEdit ? editingProvider.optString("name", "") : "", "mis. lucif");
+        EditText name = field(body, isEdit ? editingProvider.optString("name", "") : "", "mis. provider-name");
         spacer(body, 8);
         text(body, "Endpoint (URL dasar)", 14, C_MUTED, true);
         EditText url = field(body, isEdit ? editingProvider.optString("baseUrl", "") : "", "https://contoh.com/v1");
@@ -604,7 +604,7 @@ public final class NeXaApp extends Activity {
         text(body, activeProvider.optString("baseUrl", ""), 13, C_MUTED, false);
         spacer(body, 6);
         text(body, "Muat daftar model", 16, C_TEXT, true);
-        text(body, "Tarik daftar model dari endpoint provider Lucif (https://lucif.ai) sesuai daftar yang disetujui.", 13, C_MUTED, false);
+        text(body, "Tarik daftar model dari endpoint server api.hainexa.com sesuai daftar disetujui.", 13, C_MUTED, false);
         spacer(body, 6);
         LinearLayout row = col();
         row.setOrientation(LinearLayout.HORIZONTAL);

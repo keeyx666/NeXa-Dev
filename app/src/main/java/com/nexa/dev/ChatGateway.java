@@ -22,8 +22,8 @@ final class ChatGateway {
 
     ChatGateway(SharedPreferences prefs) {
         this.prefs = prefs;
-        String savedModel = prefs.getString("model", "lucif-uncen");
-        model = savedModel == null || savedModel.isEmpty() ? "lucif-uncen" : savedModel;
+        String savedModel = prefs.getString("model", "");
+        model = savedModel == null || savedModel.isEmpty() ? "local/qwen2.5-coder-14b-instruct" : savedModel;
         // Old Astra IDs must not become network requests, including restored preferences.
         if (model.equalsIgnoreCase("astra") || model.regionMatches(true, 0, "astra/", 0, 6)) model = "";
         durable = prefs.getBoolean("durable_jobs", false);
@@ -44,10 +44,11 @@ final class ChatGateway {
         modelInput.setText(model);
         CheckBox mode = new CheckBox(pane.host);
         form.addView(modelInput);
-        pane.button(pane.row(form), "Lucif Flash · streaming", false, true, () -> {
-            modelInput.setText("lucif-flash");
-            mode.setChecked(false);
-        });
+        pane.button(pane.row(form), "Claude", false, true, () -> { modelInput.setText("claude/claude-sonnet-4-5"); mode.setChecked(false); });
+        pane.button(pane.row(form), "Gemini", false, true, () -> { modelInput.setText("gemini/gemini-2.5-flash"); mode.setChecked(false); });
+        pane.button(pane.row(form), "DeepSeek", false, true, () -> { modelInput.setText("deepseek/deepseek-chat"); mode.setChecked(false); });
+        pane.button(pane.row(form), "Grok", false, true, () -> { modelInput.setText("grok/grok-4.3"); mode.setChecked(false); });
+        pane.button(pane.row(form), "Qwen lokal", false, true, () -> { modelInput.setText("local/qwen2.5-coder-14b-instruct"); mode.setChecked(false); });
         EditText session = new EditText(pane.host);
         session.setHint("Token sesi owner (tidak disimpan)");
         session.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);

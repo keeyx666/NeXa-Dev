@@ -1,11 +1,11 @@
 # NeXa Dev
 
-NeXa Dev (`com.nexa.dev`) adalah aplikasi chat AI resmi milik pribadi, dikembangkan dan digunakan hanya oleh pemiliknya. Mendukung dua provider aktif: Lucif melalui lucif.ai dan provider lokal Ollama-compatible (`nexa-local/<model>`) di HP, dengan percakapan, katalog model, dan pemilihan model. Seluruh kode, desain, dan antarmuka dibuat orisinal untuk NeXa dengan UI/UX berbahasa Indonesia. Branch pengembangan aktif: `NeXa-Dev-Final`.
+NeXa Dev (`com.nexa.dev`) adalah aplikasi chat AI resmi milik pribadi, dikembangkan dan digunakan hanya oleh pemiliknya. Mendukung provider aktif provider lokal Ollama-compatible (`nexa-local/<model>`) di HP plus provider universal Claude, Gemini, DeepSeek, Grok dan Qwen lokal via `api.hainexa.com`. Seluruh kode, desain, dan antarmuka dibuat orisinal untuk NeXa dengan UI/UX berbahasa Indonesia. Branch pengembangan aktif: `NeXa-Dev-Final`.
 
 ## Fitur
 
 - **Obrolan**: percakapan tersimpan lokal di perangkat, tanpa batas jumlah pesan.
-- **Provider AI**: satu provider aktif Lucif (origin `https://lucif.ai`), daftar model dipilih dari `NEXA_APPROVED_MODELS`; plus provider lokal Ollama-compatible di HP sebagai `nexa-local/<model>`. Tidak ada provider OpenAI, Claude, Gemini atau Xemarux.
+- **Provider AI**: satu provider aktif provider lokal Ollama-compatible (`nexa-local/<model>`) di HP plus provider universal Claude, Gemini, DeepSeek, Grok dan Qwen lokal via `api.hainexa.com`. Tidak ada provider OpenAI, Xemarux.
 - **Muat model**: tarik katalog model dari endpoint provider, pilih model aktif.
 - **Karakter & Prompt Cepat**: persona sistem per karakter, pencarian percakapan, ekspor, prompt cepat.
 - **Mode Demo**: tanpa provider, aplikasi tetap berjalan dengan jawaban contoh offline.
@@ -23,7 +23,7 @@ NeXa Dev (`com.nexa.dev`) adalah aplikasi chat AI resmi milik pribadi, dikembang
 ## Privasi & keamanan
 
 - Tidak ada kredensial, signing key, atau secret di repository.
-- Kunci Lucif untuk gateway remote disimpan server-side, bukan di APK; kredensial provider yang diinput manual di APK disimpan dalam vault terenkripsi perangkat.
+- Kunci provider untuk gateway remote disimpan server-side, bukan di APK; kredensial provider yang diinput manual di APK disimpan dalam vault terenkripsi perangkat.
 - Lalu lintas jaringan dibatasi ke HTTPS (`usesCleartextTraffic=false`).
 
 ## Gerbang rilis
@@ -33,7 +33,7 @@ NeXa Dev (`com.nexa.dev`) adalah aplikasi chat AI resmi milik pribadi, dikembang
 
 Build release R8/non-debuggable sudah disiapkan, tetapi **APK unsigned tidak dapat dipasang langsung**. [Signing permanen](docs/signing-permanent.md) memakai keystore asli pemilik, empat GitHub Secrets dan pin sertifikat publik. Tidak ada key distribusi pengganti buatan CI. Pemilik Android dapat menggunakan [setup Termux](docs/signing-permanent.md#android-termux-provisioning-satu-kali) untuk membuat/menggunakan kembali key, memverifikasi backup terenkripsi dan mengisi Secrets langsung dari HP. Uji emulator QA tidak menjadikan artifact unsigned sebagai APK distribusi.
 
-[Checkpoint](docs/rebuild-checkpoint.md) mencatat commit, CI dan batas bukti. [Gate production](.github/workflows/production-probe.yml) memeriksa fixed-host HTTPS secara read-only, terpisah dari build. Kelulusan host/emulator tidak membuktikan DNS/TLS, owner login, Lucif live atau recovery production.
+[Checkpoint](docs/rebuild-checkpoint.md) mencatat commit, CI dan batas bukti. [Gate production](.github/workflows/production-probe.yml) memeriksa fixed-host HTTPS secara read-only, terpisah dari build. Kelulusan host/emulator tidak membuktikan DNS/TLS, owner login, provider live atau recovery production.
 
 ## Dokumentasi
 

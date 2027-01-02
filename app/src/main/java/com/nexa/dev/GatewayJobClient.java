@@ -7,7 +7,6 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -22,11 +21,7 @@ final class GatewayJobClient {
     private volatile HttpURLConnection active;
     private volatile boolean closed;
 
-    static boolean validId(String id) {
-        if (id == null || id.length() != 36) return false;
-        try { return UUID.fromString(id).toString().equals(id); }
-        catch (IllegalArgumentException invalid) { return false; }
-    }
+    static boolean validId(String id) { return ChatJobId.valid(id); }
 
     static boolean validToken(String token) {
         return token != null && TOKEN.matcher(token).matches();

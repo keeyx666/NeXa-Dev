@@ -226,6 +226,8 @@ def _tiers(value):
 
 def create_runtime(environ=None):
     environ = os.environ if environ is None else environ
+    if any(key.startswith('NEXA_ASTRA_') for key in environ):
+        raise RuntimeError('Astra is device-only; gateway configuration is not supported')
     owner = _required(environ, 'NEXA_OWNER_SUBJECT')
     if len(owner) > 256 or not owner.isprintable():
         raise RuntimeError('NEXA_OWNER_SUBJECT is invalid')
@@ -289,7 +291,7 @@ def create_runtime(environ=None):
         provider, models = None, None
     else:
         models = _approved(_required(environ, 'NEXA_APPROVED_MODELS'), 'NEXA_APPROVED_MODELS')
-        if any(model.startswith(LOCAL_PREFIX) for model in models):
+        if any(model.lower().startswith((LOCAL_PREFIX, 'astra/')) or model.lower() == 'astra' for model in models):
             raise RuntimeError('NEXA_APPROVED_MODELS cannot use the owner-local namespace')
         request_usage = environ.get('NEXA_LUCIF_USAGE', '0')
         if request_usage not in ('0', '1'):

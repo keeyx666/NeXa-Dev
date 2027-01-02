@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">NeXa Dev · Astra</string>
+    <string name="owner_needs_lock">Aktifkan kunci layar perangkat untuk membuka Astra.</string>
+    <string name="owner_denied">Verifikasi perangkat belum berhasil.</string>
+    <string name="owner_unlock">Buka Astra</string>
+    <string name="owner_verify">Gunakan biometrik atau kunci layar perangkat ini.</string>
+    <string name="action_owner_console">Astra · Privat</string>
+    <string name="owner_retry">Coba lagi</string>
+    <string name="nav_back">Tutup</string>
+</resources>

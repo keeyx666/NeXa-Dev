@@ -145,3 +145,16 @@ Scope: cabang `NeXa-Dev-Final`, lokal saja (tanpa push/dispatch GitHub).
 - Chat: perbaiki pemanggilan RecyclerView, append badan pesan, ikuti pertambahan tinggi hanya bila di ujung bawah, batasi checkpoint SQLite dan simpan balasan terakhir saat selesai/Stop. Pilihan cepat Lucif Flash tidak mengganti model tersimpan diam-diam.
 - Gateway: parser SSE bersama, deadline Lucif 30–900 dtk (bawaan 240), batas idle terpisah dari koneksi, lease job mengikuti anggaran; `NEXA_LUCIF_USAGE=1` hanya bila upstream mendukung `stream_options`. Hitungan keluar selepas `[DONE]`, bukan di tengah balasan. Tidak ada kirim ulang saat TypeError. Perintah biasa dan durable tetap berupa teks.
 - 29 tes gateway dan 4 tes metrik lulus; 5 tes unit `ReplyStreamTest` lulus termasuk parser SSE. Gradle pertama menolak nama file `aapt2wrap`; biner cache AGP 8.10.1 di /tmp/aapt2x dan wrapper host bernama `aapt2` berhasil. Bukti JVM bukan pengukuran UI perangkat atau percepatan inferensi Lucif.
+
+## 2 Jan 2027 — Astra offline di perangkat (lokal, tanpa push)
+
+- Modul baru `astra/` (opt-in `-PastraOffline=true`): APK `com.nexa.dev.astra`, minSdk 28, target 35, arm64-v8a saja. Chat Qwen3-0.6B Q8_0 lewat JNI `net.ladenthin:llama-android:6.0.0` (llama.cpp b11887), tanpa server, tanpa router, tanpa fallback cloud.
+- Manifes hasil merge hanya punya izin `USE_BIOMETRIC`; tidak ada INTERNET, ACCESS_NETWORK_STATE, cleartext, atau backup. Build gagal bila manifes menambah izin/komponen exported. DEX tidak memuat `GatewayClient`, `GatewayJobClient`, `ChatGateway`, `api.hainexa.com`, `api.openai.com`, `lucif.ai`.
+- Bobot Qwen3-0.6B-Q8_0.gguf (639.446.688 B, SHA-256 `9465e63a…bb031`) dan lisensi disalin ke aset APK tanpa kompresi, diverifikasi checksum saat build dan saat dipasang ke penyimpanan privat no-backup (tulis `.part`, fsync, rename atomik).
+- `AstraEngine`: offline guard, CPU-only, 1 slot, konteks 3072, output maks 512 token, Stop membatalkan iterator native. `AstraPrompt`: template Qwen3 non-thinking, hanya pasangan giliran lengkap terbaru yang muat; prompt akhir tidak dipotong.
+- `AstraActivity`: verifikasi perangkat (OwnerAccess), arsip SQLCipher, streaming bertahap, meter token dari tokenizer Qwen (bukan rasio chunk), riwayat, draf, Hentikan. Kunci layar menutup model dan membatalkan generasi.
+- Gateway: `NEXA_ASTRA_*` ditolak saat start; model `astra`/`astra/…` tidak pernah dirutekan ke adapter mana pun; `ChatGateway` mengosongkan ID Astra lama. `ChatJobId` dipisah agar modul offline tidak menarik klien jaringan.
+- Bukti: `:astra:testLocalTestUnitTest` 7 tes lulus; `:app:testDebugUnitTest` 5 lulus; `:astra:lintLocalTest` 0 error (2 warning); `:app:assembleDebug` sukses. Regresi Python terarah 38 OK; suite penuh sebelumnya 386 OK (1 skipped).
+- Inferensi nyata di runtime ARM64 lokal lewat soket Unix: `7 + 5 = 12`, stop True, TTFT ~1,3 dtk (sampel tunggal, bukan benchmark perangkat).
+- APK: `release-out/NeXa-Astra-offline-1.0-local.apk` 659.725.439 B, SHA-256 `a1910c4805ac67a96eded17a3dee7d66ee6dce3c9237178a736a940090cd5cd1`, ditandatangani debug key (v2), bukan rilis distribusi.
+- Belum terverifikasi: pemasangan dan chat di HP (ADB 0 perangkat), kualitas jawaban Qwen3-0.6B, kecepatan di perangkat, signing rilis permanen.

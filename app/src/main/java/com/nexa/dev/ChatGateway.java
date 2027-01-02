@@ -24,6 +24,8 @@ final class ChatGateway {
         this.prefs = prefs;
         String savedModel = prefs.getString("model", "local/qwen2.5-coder-14b-instruct");
         model = savedModel == null || savedModel.isEmpty() ? "local/qwen2.5-coder-14b-instruct" : savedModel;
+        // Old Astra IDs must not become network requests, including restored preferences.
+        if (model.equalsIgnoreCase("astra") || model.regionMatches(true, 0, "astra/", 0, 6)) model = "";
         durable = prefs.getBoolean("durable_jobs", false);
     }
 
@@ -66,6 +68,9 @@ final class ChatGateway {
             String nextModel = modelInput.getText().toString().trim();
             if (nextModel.isEmpty() || nextModel.codePoints().anyMatch(Character::isISOControl)) {
                 modelInput.setError("Isi ID model yang valid."); return;
+            }
+            if (nextModel.equalsIgnoreCase("astra") || nextModel.regionMatches(true, 0, "astra/", 0, 6)) {
+                modelInput.setError("Astra hanya tersedia di APK Astra Offline, bukan lewat gateway."); return;
             }
             String bearer = session.getText().toString().trim();
             if (!GatewayJobClient.validToken(bearer)) {

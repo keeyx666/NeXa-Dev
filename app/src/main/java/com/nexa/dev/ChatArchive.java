@@ -88,7 +88,7 @@ final class ChatArchive extends VaultDatabase {
                         for (int j = 0; j < messages.length(); j++) {
                             JSONObject message = messages.getJSONObject(j);
                             String job = message.optString("jobId");
-                            if (!job.isEmpty() && !GatewayJobClient.validId(job)) throw new JSONException("Invalid legacy job ID");
+                            if (!job.isEmpty() && !ChatJobId.valid(job)) throw new JSONException("Invalid legacy job ID");
                             insertMessage(db, id, message.getString("role"), message.getString("text"), message.getString("status"), job);
                         }
                     }
@@ -187,7 +187,7 @@ final class ChatArchive extends VaultDatabase {
 
     long begin(Session session, String prompt, boolean answer, String job) throws JSONException {
         String trimmed = prompt.trim();
-        if (trimmed.isEmpty() || prompt.length() > MAX_TEXT || (!job.isEmpty() && (!answer || !GatewayJobClient.validId(job)))) {
+        if (trimmed.isEmpty() || prompt.length() > MAX_TEXT || (!job.isEmpty() && (!answer || !ChatJobId.valid(job)))) {
             throw new JSONException("Invalid submission");
         }
         SQLiteDatabase db = getWritableDatabase();

@@ -162,6 +162,8 @@ class OwnerModels:
 
     def _candidates(self, model):
         """Namespace-compatible adapters in configured order."""
+        if model.lower().startswith('astra/') or model.lower() == 'astra':
+            return
         local = model.startswith(LOCAL_PREFIX)
         for adapter, prefix in self._adapters():
             if (prefix == LOCAL_PREFIX) != local:
@@ -208,7 +210,7 @@ class OwnerModels:
         if not isinstance(ids, (list, tuple, set, frozenset)) or not all(
                 valid_model(model) and valid_model(prefix + model) for model in ids):
             raise ProviderUnavailable
-        return frozenset(prefix + model for model in ids if prefix or not model.startswith(LOCAL_PREFIX))
+        return frozenset(prefix + model for model in ids if prefix or (not model.lower().startswith((LOCAL_PREFIX, 'astra/')) and model.lower() != 'astra'))
 
     def remote_catalog(self):
         """Public consumers never query the owner-local daemon."""

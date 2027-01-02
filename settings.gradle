@@ -2,3 +2,6 @@ pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal()
 dependencyResolutionManagement { repositories { google(); mavenCentral() } }
 rootProject.name = 'NeXaDev'
 include ':app'
+
+// Opt-in: no offline weights or native binaries required by normal NeXa builds.
+if (providers.gradleProperty("astraOffline").orNull == "true") include(":astra")

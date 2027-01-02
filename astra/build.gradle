@@ -1,0 +1,111 @@
+plugins { id 'com.android.application' }
+
+// This module compiles an explicit, short list of shared NeXa components,
+// never the HTTP client, bootstrap, gateway, tool broker or credentials.
+def common = rootProject.file('app/src/main')
+def assetsDir = layout.buildDirectory.dir('prepared/assets')
+def sharedDir = layout.buildDirectory.dir('prepared/src')
+def resourcesDir = layout.buildDirectory.dir('prepared/res')
+def offline = file(providers.gradleProperty('astraDeps').getOrElse('/workspace/.nexa-astra/deps'))
+def modelDir = file(providers.gradleProperty('astraModels').getOrElse('/workspace/models'))
+def weightName = 'Qwen3-0.6B-Q8_0.gguf'
+def licenseName = 'Qwen3-0.6B-LICENSE.txt'
+def hashes = [
+    'llama-android-6.0.0.aar': '48ecaa34b57bda4f3f8e18c7591561a55fa79705250ba514004a13aa925ae0ec',
+    'jackson-core-2.16.1.jar': 'f5f8ef90609e64fec82eb908e497dc7d81b2eb983fe509b870292a193cde4dfb',
+    'jackson-annotations-2.16.1.jar': 'a4730771e6a495dd3793a42cdb8ce6bddb96c77e15f40c98fd8d9a7ae09e7286',
+    'jackson-databind-2.16.1.jar': 'baf8a8ebee8f45ef68cdd5e2dd3923b3e296c0937b96ec0b4806aa3a31bccd1d',
+    'slf4j-api-1.7.36.jar': 'd3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0'
+]
+def validate = { File f, String expected ->
+    def md = java.security.MessageDigest.getInstance('SHA-256')
+    f.withInputStream { stream ->
+        byte[] buf = new byte[1024*1024]
+        int n
+        while ((n = stream.read(buf)) != -1) md.update(buf,0,n)
+    }
+    if (md.digest().encodeHex().toString() != expected) throw new GradleException("Checksum mismatch: ${f.name}")
+}
+hashes.each { k,v -> validate(new File(offline,k), v) }
+
+def commonCode = tasks.register('shareOfflineSources', Sync) {
+    from(new File(common,'java')) {
+        ['OwnerAccess','OwnerGate','ChatArchive','ChatState','ChatHistory','ChatHistoryPage','ChatJobId',
+         'ChatPane','ChatTranscript','VaultDatabase','ReplyStream'].each { include "com/nexa/dev/${it}.java" }
+    }
+    into(sharedDir)
+}
+def commonRes = tasks.register('shareOfflineResources', Sync) {
+    from(new File(common,'res')) { include 'drawable/nexa.xml','values/styles.xml','xml/backup_rules.xml','xml/data_extraction_rules.xml' }
+    into(resourcesDir)
+}
+def weights = tasks.register('stageOfflineModel', Sync) {
+    from(modelDir) { include weightName, licenseName }
+    into(assetsDir)
+    doFirst {
+        validate(new File(modelDir,weightName),'9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031')
+        validate(new File(modelDir,licenseName),'5de36594c10839788a8c589443a8ef9d8b8d17c65a1b5807206ae037fc36c6bd')
+    }
+}
+android {
+    namespace 'com.nexa.dev'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.nexa.dev.astra'
+        minSdk 28
+        targetSdk 35
+        versionCode 1
+        versionName '1.0-local'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main {
+        java.srcDir(sharedDir)
+        res.srcDir(resourcesDir)
+        assets.srcDir(assetsDir)
+    }
+    androidResources { noCompress += ['gguf'] }
+    packaging {
+        jniLibs { useLegacyPackaging = true; excludes += ['**/libggml-rpc.so', '**/x86_64/**', '**/x86/**', '**/armeabi-v7a/**'] }
+        resources { merges += ['META-INF/LICENSE*','META-INF/NOTICE*'] }
+    }
+    buildTypes {
+        localTest {
+            initWith debug
+            debuggable false
+            jniDebuggable false
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['debug']
+        }
+    }
+    lint { abortOnError true }
+}
+tasks.named('preBuild').configure { dependsOn commonCode, commonRes, weights }
+dependencies {
+    implementation files(hashes.keySet().collect { new File(offline,it) })
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'net.zetetic:sqlcipher-android:4.22.0@aar'
+    implementation 'androidx.sqlite:sqlite:2.7.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+// Stop the build if manifest merging introduces a new privilege or exported surface.
+androidComponents.onVariants(androidComponents.selector().all()) { v ->
+    def manifest = v.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST.INSTANCE)
+    def label = v.name.capitalize()
+    def gate = tasks.register("check${label}OfflineManifest") {
+        inputs.file(manifest)
+        doLast {
+            def xml = new XmlSlurper(false,false).parse(manifest.get().asFile)
+            def permissions = xml.children().findAll { it.name().startsWith('uses-permission') }.collect { it.@'android:name'.text() }
+            if (permissions != ['android.permission.USE_BIOMETRIC'] || xml.application.@'android:allowBackup'.text() != 'false' ||
+                xml.application.@'android:usesCleartextTraffic'.text() != 'false' ||
+                xml.application.children().findAll { it.@'android:exported'.text() == 'true' }.collect { it.@'android:name'.text() } != ['com.nexa.dev.AstraActivity']) {
+                throw new GradleException('Astra offline boundary violated')
+            }
+        }
+    }
+    tasks.matching { it.name == "package${label}" }.configureEach { dependsOn gate }
+}

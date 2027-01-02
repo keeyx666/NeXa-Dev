@@ -165,10 +165,13 @@ class OwnerModels:
         if model.lower().startswith('astra/') or model.lower() == 'astra':
             return
         local = model.startswith(LOCAL_PREFIX)
+        flagship = model.startswith('flagship/')
         for adapter, prefix in self._adapters():
             if (prefix == LOCAL_PREFIX) != local:
                 continue
             if adapter is None:
+                continue
+            if flagship and getattr(adapter, 'FLAGSHIP_NAMESPACE', False) is not True:
                 continue
             yield adapter, prefix
 

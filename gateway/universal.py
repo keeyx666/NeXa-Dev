@@ -319,3 +319,57 @@ class QwenProvider(_Base):
         if model not in self._approved:
             raise PermissionError('Model not approved')
         return self._stream_openai(model, messages)
+
+FLAGSHIP_MODEL = 'flagship/flagship'
+
+
+def _first_approved(adapter):
+    """Pilih model flagship pada provider Kelima (deterministik & terbaca)."""
+    models = sorted(getattr(adapter, '_approved', ()))
+    return models[0] if models else None
+
+
+class FlagshipProvider(_Base):
+    """Model flagship: satu jawaban yang menggabungkan semua provider Kelima
+    (Claude, Gemini, DeepSeek, Grok dan Qwen lokal)."""
+    FLAGSHIP_NAMESPACE = True
+
+    def __init__(self, members, *, connect=HTTPSConnection, deadline=240):
+        super().__init__('flagship-local', frozenset({FLAGSHIP_MODEL}),
+                         connect=connect, deadline=deadline)
+        self._members = tuple(members)
+
+    def active_models(self):
+        return frozenset({FLAGSHIP_MODEL})
+
+    def stream(self, model, messages, tools=None, tool_sink=None):
+        if tools is not None:
+            raise ProviderUnavailable
+        if model != FLAGSHIP_MODEL:
+            raise PermissionError('Model not approved')
+        answered = False
+        for label, adapter, member_model in self._members:
+            try:
+                answer = adapter.generate(member_model, messages)
+            except Exception:
+                answer = ''
+            if answer and answer.strip():
+                answered = True
+                yield f'### {label}\n{answer.strip()}\n'
+            else:
+                yield f'[{label}] provider tidak tersedia\n'
+        if not answered:
+            raise ProviderUnavailable
+
+
+def flagship_members(adapters):
+    """Buat anggota Kelima model flagship dari daftar adapter."""
+    members = []
+    for label, adapter in adapters:
+        if adapter is None:
+            continue
+        model = _first_approved(adapter)
+        if model:
+            members.append((label, adapter, model))
+    return members
+

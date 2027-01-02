@@ -49,6 +49,7 @@ final class ChatGateway {
         pane.button(pane.row(form), "DeepSeek", false, true, () -> { modelInput.setText("deepseek/deepseek-chat"); mode.setChecked(false); });
         pane.button(pane.row(form), "Grok", false, true, () -> { modelInput.setText("grok/grok-4.3"); mode.setChecked(false); });
         pane.button(pane.row(form), "Qwen lokal", false, true, () -> { modelInput.setText("local/qwen2.5-coder-14b-instruct"); mode.setChecked(false); });
+        pane.button(pane.row(form), "Flagship", false, true, () -> { modelInput.setText("flagship/flagship"); mode.setChecked(false); });
         EditText session = new EditText(pane.host);
         session.setHint("Token sesi owner (tidak disimpan)");
         session.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);

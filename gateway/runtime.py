@@ -14,7 +14,8 @@ from .revocation_api import with_session_revocation
 from .session import SessionVerifier
 from .worker_health import WorkerHeartbeat
 from .lucif import Lucif
-from .universal import ClaudeProvider, GeminiProvider, DeepSeekProvider, GrokProvider, QwenProvider
+from .universal import (ClaudeProvider, GeminiProvider, DeepSeekProvider, GrokProvider, QwenProvider,
+                        FlagshipProvider, flagship_members)
 
 
 class GatewayRuntime:
@@ -302,7 +303,7 @@ def create_runtime(environ=None):
                          host=environ.get('NEXA_PROVIDER_HOST', 'lucif.ai'),
                          deadline=_optional_int(environ, 'NEXA_LUCIF_DEADLINE', 240, 30, 900),
                          request_usage=request_usage == '1')
-    # Adapter universal owner-only: Claude dan Gemini sebagai fallback eksplisit.
+    # Adapter universal owner-only: Claude, Gemini, DeepSeek, Grok dan Qwen lokal (Kelima).
     extras = []
     def _extra(prefix, cls, key_name, models_name):
         api_key = environ.get(key_name)
@@ -313,18 +314,23 @@ def create_runtime(environ=None):
             return None
         approved = _approved(_required(environ, models_name), models_name)
         return cls(api_key, approved)
-    for key_name, models_name, cls in (
-            ('NEXA_CLAUDE_API_KEY', 'NEXA_CLAUDE_MODELS', ClaudeProvider),
-            ('NEXA_GEMINI_API_KEY', 'NEXA_GEMINI_MODELS', GeminiProvider),
-            ('NEXA_DEEPSEEK_API_KEY', 'NEXA_DEEPSEEK_MODELS', DeepSeekProvider),
-            ('NEXA_GROK_API_KEY', 'NEXA_GROK_MODELS', GrokProvider)):
-        adapter = _extra('', cls, key_name, models_name)
-        if adapter is not None:
-            extras.append((adapter, ''))
+    claude = _extra('', ClaudeProvider, 'NEXA_CLAUDE_API_KEY', 'NEXA_CLAUDE_MODELS')
+    gemini = _extra('', GeminiProvider, 'NEXA_GEMINI_API_KEY', 'NEXA_GEMINI_MODELS')
+    deepseek = _extra('', DeepSeekProvider, 'NEXA_DEEPSEEK_API_KEY', 'NEXA_DEEPSEEK_MODELS')
+    grok = _extra('', GrokProvider, 'NEXA_GROK_API_KEY', 'NEXA_GROK_MODELS')
+    qwen = None
     qwen_models = environ.get('NEXA_QWEN_MODELS')
     if qwen_models:
         qwen_approved = _approved(_required(environ, 'NEXA_QWEN_MODELS'), 'NEXA_QWEN_MODELS')
-        extras.append((QwenProvider('local-qwen', qwen_approved), ''))
+        qwen = QwenProvider('local-qwen', qwen_approved)
+    for adapter in (claude, gemini, deepseek, grok, qwen):
+        if adapter is not None:
+            extras.append((adapter, ''))
+    # Satu model Flagship = isinya gabungan semua provider Kelima.
+    members = flagship_members([('Claude', claude), ('Gemini', gemini),
+                                ('DeepSeek', deepseek), ('Grok', grok), ('Qwen lokal', qwen)])
+    if members:
+        extras.insert(0, (FlagshipProvider(members), ''))
     max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
     tiers = _tiers(environ.get('NEXA_MODEL_TIERS'))
     return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,

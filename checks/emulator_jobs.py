@@ -19,6 +19,14 @@ def configure(token, first=False):
     if first:
         ui.tap(clazz=EDIT)
         ui.expect(clazz=EDIT, focused=True)
+        # Field model sudah berisi model tersimpan (mis. local/qwen2.5-coder-14b-instruct);
+        # kosongkan dulu sebelum mengetik MODEL uji agar teks tidak tersisip di tengah.
+        filled = next(n for n in ui.snapshot().iter('node')
+                      if n.get('package') == APP and n.get('class') == EDIT
+                      and n.get('focused') == 'true').get('text', '')
+        ui.adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
+        if filled:
+            ui.adb('shell', 'input', 'keyevent', *(['KEYCODE_DEL'] * len(filled)))
         ui.adb('shell', 'input', 'text', MODEL)
         ui.expect(MODEL, clazz=EDIT, focused=True)
         ui.adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')

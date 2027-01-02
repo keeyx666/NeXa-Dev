@@ -173,3 +173,10 @@ Scope: cabang `NeXa-Dev-Final`, lokal saja (tanpa push/dispatch GitHub).
 
 ## Model flagship (provider Kelima)
 Model flagship diperkenalkan sebagai satu model `flagship/flagship` yang isinya gabungan jawaban semua provider Kelima: Claude, Gemini, DeepSeek, Grok dan Qwen lokal via llama.cpp 127.0.0.1:8791. Tombol provider universal di ChatGateway menambahkan tombol Flagship (modelInput flagship/flagship). Seluruh flagship teruji oleh checks/test_universal_flagship.py: satu model aktif `active_models={'flagship/flagship'}`, satu model generate menggabungkan jawaban Kelima, ProviderUnavailable saat provider gagal, dan model lain tetap menolak.
+
+## 2 Jan 2027 — Kontrak tool adapter dan pemulihan pemeriksaan CI
+
+- **Batch 2 (sebagian):** commit `9b1f6f8` pada `NeXa-Dev-Final` hanya meneruskan metadata tool ke adapter yang mendeklarasikan dukungan. Riwayat tool tidak dikirim ke adapter teks-only, termasuk Flagship. Cakupan: `gateway/provider_router.py`, `gateway/lucif.py`, `gateway/universal.py` dan tes router/tool loop.
+- **Bukti CI commit `9b1f6f8`:** [Build](https://github.com/keeyx666/NeXa-Dev/actions/runs/53273971976), [Emulator Smoke](https://github.com/keeyx666/NeXa-Dev/actions/runs/53273972045) dan [Durable Jobs](https://github.com/keeyx666/NeXa-Dev/actions/runs/53273971975) lulus. [Secret Scan](https://github.com/keeyx666/NeXa-Dev/actions/runs/53273971980) berhenti sebelum memindai: lookup akun tanpa autentikasi kena rate limit, lalu wrapper menegakkan pemeriksaan lisensi. Ini bukan bukti bahwa scan bersih.
+- **Batch 1:** workflow secret scan memakai token bawaan job dengan izin baca untuk lookup GitHub dan mematok versi action yang sama dengan run sebelumnya. Pemicu, checkout riwayat dan status gagal tetap dipertahankan. Tidak menambah PAT atau lisensi ke repository. Workflow Durable Jobs kini juga menjalankan tes tool loop dan Flagship di CI.
+- **Regresi lokal:** 38 tes router, tool loop, Flagship, registry dan HTTP runtime lewat pytest (4.67 dtk). Tidak menjalankan inferensi provider live, signing, atau deployment produksi. CI perubahan workflow harus diverifikasi berdasarkan SHA baru.

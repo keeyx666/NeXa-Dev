@@ -1,6 +1,6 @@
 # NeXa Dev — Ultimate Roadmap
 
-Tanggal handoff: 31 Desember 2026. Branch aktif: `mega-batch/nexa-dev-rebuild`; repository `keeyx666/NeXa-Dev`. APK owner native Android Java: `com.nexa.dev` (minimum API 26, target API 35, compile SDK 36). NeXa publik adalah APK terpisah dengan package ID, signing identity dan izin publik sendiri; jangan mengubah package owner, jangan gabungkan kedua APK.
+Handoff awal: 31 Desember 2026. Branch kerja saat ini: `NeXa-Dev-Final`; repository `keeyx666/NeXa-Dev`. APK owner native Android Java: `com.nexa.dev` (minimum API 26, target API 35, compile SDK 36). NeXa publik adalah APK terpisah dengan package ID, signing identity dan izin publik sendiri; jangan mengubah package owner, jangan gabungkan kedua APK.
 
 ## Instruksi mulai sesi baru
 
@@ -8,10 +8,16 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 
 1. Baca file ini, `README.md`, `docs/rebuild-checkpoint.md`, `docs/android-data-security.md` dan `docs/signing-permanent.md`. Audit HEAD dan CI terbaru, bukan hanya checkpoint lama.
 2. Mulai dari pekerjaan yang belum selesai dengan prioritas Batch 1. Jangan mengulang fitur yang sudah tersedia; uji perubahan, commit, update checkpoint, verifikasi CI dan jelaskan blocker dengan jujur.
-3. Kerjakan khusus branch `mega-batch/nexa-dev-rebuild`. Jangan menyentuh `main`, repo KeeyX, membuat branch baru, atau melakukan deployment production tanpa arahan owner.
+3. Kerjakan khusus branch `NeXa-Dev-Final`. Rujukan ke `mega-batch/nexa-dev-rebuild` pada checkpoint lama bersifat historis. Jangan menyentuh `main`, repo KeeyX, membuat branch baru, atau melakukan deployment production tanpa arahan owner.
 4. NeXa Dev merupakan aplikasi AI pribadi dan pusat kontrol ekosistem NeXa. Semua autentikasi, izin owner/public, kebijakan model, kuota, API key dan billing ditegakkan server-side; jangan mempercayai role dari APK. Jangan commit credential, token, secret atau keystore ke Git/log/artifact publik.
 5. Gunakan desain native yang punya identitas NeXa sendiri. Pertahankan data user, migrasi yang aman, package, identitas signing, fungsi lama dan kompatibilitas update. Jangan hilangkan data, paksa uninstall, atau bypass integrity untuk mengejar CI hijau.
 6. Checklist di bawah adalah **target**. Hasil yang sudah tersedia harus dibuktikan ulang sesuai perubahan; jangan mengklaim seluruh checklist selesai atau provider/produksi siap hanya dari tes fixture.
+
+## Checkpoint 2 Jan 2027 — Batch 1 dan 2
+
+- **Batch 1, pemindaian secret:** perbaikan konfigurasi autentikasi Gitleaks; scan dan aturan gagal tetap wajib. Status final ditentukan oleh workflow pada SHA yang memuat perbaikan, bukan oleh build debug.
+- **Batch 2, kontrak tool adapter (sebagian):** `9b1f6f8` memisahkan adapter tool-capable dari jalur teks-only. Flagship tetap model agregasi teks; hasil fixture tidak membuktikan ketersediaan live kelima provider atau failover produksi.
+- Signing permanen dan runtime APK **rilis** tidak dianggap lulus dari smoke APK debug. Detail hasil per commit ada di [Development Checkpoint](DEVELOPMENT_CHECKPOINT.md).
 
 ## Checkpoint sesi 1 Jan 2027 (Batch 16 deploy, 9 website, 13 lokalisasi)
 

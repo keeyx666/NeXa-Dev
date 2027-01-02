@@ -14,6 +14,8 @@ from .validation import strict_json
 
 
 class _Base:
+    SUPPORTS_TOOLS = False
+
     HOST = ''
     BASE_PATH = '/v1/messages'
     MODELS_PATH = '/v1/models'
@@ -154,6 +156,8 @@ class _Base:
 
 
 class ClaudeProvider(_Base):
+    SUPPORTS_TOOLS = False
+
     HOST = 'api.anthropic.com'
     BASE_PATH = '/v1/messages'
 
@@ -200,6 +204,8 @@ class ClaudeProvider(_Base):
 
 
 class GeminiProvider(_Base):
+    SUPPORTS_TOOLS = False
+
     HOST = 'generativelanguage.googleapis.com'
 
     def _headers(self):
@@ -265,6 +271,8 @@ class GeminiProvider(_Base):
 
 
 class DeepSeekProvider(_Base):
+    SUPPORTS_TOOLS = True
+
     HOST = 'api.deepseek.com'
     BASE_PATH = '/v1/chat/completions'
 
@@ -281,6 +289,8 @@ class DeepSeekProvider(_Base):
 
 
 class GrokProvider(_Base):
+    SUPPORTS_TOOLS = True
+
     HOST = 'api.x.ai'
     BASE_PATH = '/v1/chat/completions'
 
@@ -297,6 +307,8 @@ class GrokProvider(_Base):
 
 
 class QwenProvider(_Base):
+    SUPPORTS_TOOLS = True
+
     """Qwen lokal via llama.cpp OpenAI-compatible server (default 127.0.0.1:8791)."""
     BASE_PATH = '/v1/chat/completions'
 

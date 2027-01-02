@@ -20,6 +20,8 @@ CATALOG_TTL = 10.0
 class Lucif:
     """OpenAI-compatible remote provider (lucif.ai via api key)."""
 
+    SUPPORTS_TOOLS = True
+
     def __init__(self, api_key, approved, *, connect=HTTPSConnection, host=None, deadline=240, request_usage=False):
         if not isinstance(api_key, str) or not 1 <= len(api_key) <= 4096 or \
            not api_key.isascii() or not api_key.isprintable() or ' ' in api_key:

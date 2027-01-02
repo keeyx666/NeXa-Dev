@@ -9,10 +9,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from gateway.runtime import create_runtime
+from gateway.universal import FLAGSHIP_MODEL
 
 
 class _FakeAdapter:
     """Scripted OpenAI-compatible adapter: one step per upstream request."""
+
+    SUPPORTS_TOOLS = True
 
     def __init__(self, steps):
         self.steps = list(steps)
@@ -133,6 +136,23 @@ class ToolLoopTests(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual({'error': 'tool_denied'},
                          json.loads(adapter.requests[1]['messages'][-1]['content']))
+
+    def test_flagship_streams_text_with_owner_tools_enabled(self):
+        remote = _FakeAdapter([])
+        runtime = self.runtime(remote, {'NEXA_CLAUDE_API_KEY': 'fixture-key',
+                                        'NEXA_CLAUDE_MODELS': 'claude-fixture'})
+        token = runtime.verifier.issue('owner', ['owner'], ttl=600)
+        messages = [{'role': 'user', 'content': 'halo flagship'}]
+        with patch('gateway.universal.ClaudeProvider.generate', return_value='Jawaban Flagship') as member:
+            status, body = self.chat(runtime, token, {'model': FLAGSHIP_MODEL, 'stream': True,
+                                                     'messages': messages})
+        self.assertEqual(200, status)
+        self.assertIn('### Claude', body)
+        self.assertIn('Jawaban Flagship', body)
+        self.assertNotIn('nexa_tool', body)
+        self.assertTrue(body.endswith('data: [DONE]\n\n'))
+        member.assert_called_once_with('claude-fixture', messages)
+        self.assertEqual([], remote.requests)
 
     def test_tools_are_not_advertised_when_disabled(self):
         adapter = _FakeAdapter([_text('Halo tanpa tool.')])

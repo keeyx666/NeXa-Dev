@@ -20,6 +20,9 @@ _MAX_CATALOG = 1024 * 1024
 
 class LlamaLocalProvider:
     """Owner-local OpenAI-compatible llama.cpp router; no Ollama dependency."""
+
+    SUPPORTS_TOOLS = True
+
     def __init__(self, endpoint, models, *, connect=HTTPConnection, timeout=180):
         match = _ENDPOINT.fullmatch(endpoint) if isinstance(endpoint, str) else None
         if not match or int(match[1]) > 65535:
@@ -259,10 +262,20 @@ class OwnerModels:
             self._breaker_for(adapter).record_failure()
             self._health_for(adapter).record(ok=False, latency=duration_ms)
 
+    def _capable_chain(self, model, messages, tools, tool_sink):
+        """Forward tool metadata only to adapters that implement the protocol."""
+        has_tool_history = any(message.get('role') == 'tool' or 'tool_calls' in message
+                               for message in messages)
+        for adapter, _ in self._chain(model):
+            if tools is not None and getattr(adapter, 'SUPPORTS_TOOLS', False) is True:
+                yield adapter, {'tools': tools, 'tool_sink': tool_sink}
+            elif not has_tool_history:
+                # A text-only turn is safe; never strip or flatten a tool transcript.
+                yield adapter, {}
+
     def generate(self, model, messages, tools=None, tool_sink=None):
         """Try each eligible adapter once. Safe: no output has been produced yet."""
-        extra = {} if tools is None else {'tools': tools, 'tool_sink': tool_sink}
-        for adapter, _ in self._chain(model):
+        for adapter, extra in self._capable_chain(model, messages, tools, tool_sink):
             started = monotonic()
             try:
                 output = adapter.generate(self._native(model), messages, **extra)
@@ -279,8 +292,7 @@ class OwnerModels:
         Generator-based transports do not connect until consumed. Only failures
         raised before an adapter returns its stream can safely try a backup.
         """
-        extra = {} if tools is None else {'tools': tools, 'tool_sink': tool_sink}
-        for adapter, _ in self._chain(model):
+        for adapter, extra in self._capable_chain(model, messages, tools, tool_sink):
             started = monotonic()
             try:
                 stream = adapter.stream(self._native(model), messages, **extra)

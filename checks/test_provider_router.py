@@ -89,5 +89,37 @@ class ProviderRouterTests(unittest.TestCase):
         local.generate.assert_called_once_with('qwen2.5-coder-14b-instruct', MESSAGES)
 
 
+    def test_undeclared_adapter_receives_only_text_request(self):
+        adapter = Mock(spec=['stream', 'generate'])
+        adapter.stream.return_value = iter(['streamed'])
+        adapter.generate.return_value = 'generated'
+        router = OwnerModels(adapter)
+        specs = [{'type': 'function', 'function': {'name': 'skill_list'}}]
+        sink = Mock()
+        self.assertEqual(['streamed'], list(router.stream('model-a', MESSAGES, tools=specs, tool_sink=sink)))
+        self.assertEqual('generated', router.generate('model-a', MESSAGES, tools=specs, tool_sink=sink))
+        adapter.stream.assert_called_once_with('model-a', MESSAGES)
+        adapter.generate.assert_called_once_with('model-a', MESSAGES)
+        self.assertEqual([], sink.mock_calls)
+
+    def test_text_adapter_does_not_receive_tool_history(self):
+        adapter = Mock(spec=['stream', 'generate', 'SUPPORTS_TOOLS'])
+        adapter.SUPPORTS_TOOLS = False
+        router = OwnerModels(adapter)
+        messages = MESSAGES + [
+            {'role': 'assistant', 'content': None, 'tool_calls': [
+                {'id': 'call_1', 'type': 'function',
+                 'function': {'name': 'skill_list', 'arguments': '{}'}}]},
+            {'role': 'tool', 'tool_call_id': 'call_1', 'content': '{"skills":[]}'},
+        ]
+        for send in (router.stream, router.generate):
+            for specs in (None, [{'type': 'function', 'function': {'name': 'skill_list'}}]):
+                with self.subTest(send=send.__name__, with_tools=specs is not None):
+                    with self.assertRaises(ProviderUnavailable):
+                        send('model-a', messages, tools=specs)
+        adapter.stream.assert_not_called()
+        adapter.generate.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

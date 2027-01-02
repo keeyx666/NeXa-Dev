@@ -129,3 +129,12 @@ Scope: cabang `NeXa-Dev-Final`, lokal saja (tanpa push/dispatch GitHub).
 - Uji perangkat/emulator APK -> gateway -> tool (tidak ada perangkat terhubung).
 - Tool tulis, terminal terisolasi, web/browser, GitHub, MCP eksternal belum ada.
 - Release signed tetap BLOCKED (keystore owner tidak tersedia lokal).
+
+### Uji live (2 Jan 2027, setelah perbaikan format tools)
+- Bug ditemukan saat uji live: `model_specs()` mengirim schema internal (`name`, `version`, `destructiveHint`, ...) ke upstream, bukan format OpenAI `{"type":"function","function":{...}}`. Lucif menjawab "tool tidak tersedia". Diperbaiki di `gateway/tools.py`; tes `test_gateway_tool_loop` disesuaikan.
+- Uji langsung upstream Lucif dengan parameter `tools`: `lucif-flash` dan `lucif` sama-sama mengembalikan `tool_calls` (`skill_list`, argumen `{}`). Jadi upstream mendukung tool calling.
+- Uji live lewat gateway (HTTP nyata, key dari `/workspace/gateway.env`, DB sementara di `/tmp`):
+  - `lucif-flash` + `skill_list`: HTTP 200, event `nexa_tool` running/done, jawaban menyebut 8 skill terpasang (9,7 dtk).
+  - `lucif-flash` + `workspace_file_read` (grant `read` scope `workspace:dev`): HTTP 200, event running/done, jawaban "Baris pertama README.md: `# NeXa Dev`" (7,1 dtk).
+- Uji HTTP dengan adapter palsu: `skill_read` sukses, `terminal_sandbox` dijawab `{"error":"tool_denied"}` dan event `denied`.
+- Suite penuh ulang setelah perbaikan: **380 tes OK, 1 skipped** (58,570 dtk).

@@ -102,8 +102,15 @@ class UnifiedToolRegistry:
         return spec.schema(executable=self._executable(name)) if spec else None
 
     def model_specs(self):
-        """Only server-enabled tools can be advertised to an upstream model."""
-        return [self.schema(name) for name in sorted(self._enabled)]
+        """Only server-enabled tools can be advertised to an upstream model.
+
+        The wire format is the OpenAI ``tools`` array; internal metadata such as
+        version or approval flags never leaves the server.
+        """
+        return [{'type': 'function',
+                 'function': {'name': spec.name, 'description': spec.description,
+                              'parameters': spec.parameters}}
+                for spec in (self._tools[name] for name in sorted(self._enabled))]
 
     def call(self, name, arguments, *, actor, scope):
         if actor != 'owner' or scope != 'workspace:dev':

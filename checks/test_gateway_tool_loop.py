@@ -91,7 +91,8 @@ class ToolLoopTests(unittest.TestCase):
         self.assertEqual(2, len(adapter.requests))
         first, second = adapter.requests
         self.assertEqual(['skill_list', 'skill_read', 'workspace_file_read'],
-                         [t['name'] for t in first['tools']])
+                         [t['function']['name'] for t in first['tools']])
+        self.assertTrue(all(t['type'] == 'function' for t in first['tools']))
         tool_message = second['messages'][-1]
         self.assertEqual('tool', tool_message['role'])
         self.assertIn('isi catatan proyek', tool_message['content'])

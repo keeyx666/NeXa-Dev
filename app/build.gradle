@@ -89,13 +89,6 @@ android {
 }
 
 dependencies {
-    // Balasan offline (LocalEngine/LocalModelFile/LocalPrompt): llama-android + jackson/slf4j dipakai di file lokal disimpan di /workspace/.nexa-astra/deps (hash sesuai astra/build.gradle).
-    implementation files(
-        '/workspace/.nexa-astra/deps/llama-android-6.0.0.aar',
-        '/workspace/.nexa-astra/deps/jackson-core-2.16.1.jar',
-        '/workspace/.nexa-astra/deps/jackson-annotations-2.16.1.jar',
-        '/workspace/.nexa-astra/deps/jackson-databind-2.16.1.jar',
-        '/workspace/.nexa-astra/deps/slf4j-api-1.7.36.jar')
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'

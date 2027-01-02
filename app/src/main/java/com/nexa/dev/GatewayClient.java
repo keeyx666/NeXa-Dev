@@ -10,7 +10,10 @@ import javax.net.ssl.HttpsURLConnection;
 /** Talks only to the NeXa gateway, not directly to a provider. */
 final class GatewayClient {
     private static final String BASE="https://api.hainexa.com/v1";
-    interface Listener { void delta(String text) throws Exception; }
+    interface Listener {
+        void delta(String text) throws Exception;
+        default void usage(int completionTokens) { }
+    }
     /** Optional: a tool the gateway is running for this reply. */
     interface ToolListener { void tool(String name, String status); }
 
@@ -44,13 +47,13 @@ final class GatewayClient {
         active=c;
         try {
             if(cancelled) throw new IOException("Dibatalkan");
-            // The upstream can take >60s before its first token; keep a bounded
-            // client read timeout beyond the gateway's 80s generation deadline.
+            // Read timeout bounds an idle interval, not the duration of an active stream.
             c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(120000);
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Authorization","Bearer "+token);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             c.setRequestProperty("Accept","text/event-stream");
+            c.setRequestProperty("Accept-Encoding", "identity");
             byte[] bytes=new JSONObject().put("model",model).put("messages",messages).put("stream",true).toString().getBytes(StandardCharsets.UTF_8);
             c.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream out=c.getOutputStream()){out.write(bytes);}

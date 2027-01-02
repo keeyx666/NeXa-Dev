@@ -56,12 +56,41 @@ final class ChatTranscript extends RecyclerView {
         jumpToLatest();
     }
 
-    void refreshMessage(int absoluteIndex) {
+    private boolean followGrowth;
+    private final Runnable alignTail = this::alignToTail;
+    private void alignToTail() {
+        if (!followGrowth || getScrollState() != SCROLL_STATE_IDLE) return;
+        followGrowth = false;
+        if (messages == null) return;
+        View last = ChatTranscript.this.layout.findViewByPosition(messages.getItemCount() - 1);
+        if (last != null) {
+            int excess = last.getBottom() - (getHeight() - getPaddingBottom());
+            if (excess > 0) scrollBy(0, excess);
+        }
+    }
+
+    @Override public void onScrollStateChanged(int state) {
+        super.onScrollStateChanged(state);
+        if (state != SCROLL_STATE_IDLE) followGrowth = false;
+    }
+
+    /** Change only the live body; do not reset selection or rebind the whole row. */
+    void updateMessage(int absoluteIndex, String text) {
         int position = absoluteIndex - messages.first;
         if (position < 0 || position >= messages.getItemCount()) return;
-        boolean follow = getScrollState() == SCROLL_STATE_IDLE && !canScrollVertically(1);
-        messages.notifyItemChanged(position);
-        if (follow) jumpToLatest();
+        RecyclerView.ViewHolder holder = findViewHolderForAdapterPosition(position);
+        if (!(holder instanceof Card)) return; // on attach, read the latest page value
+        boolean pinned = getScrollState() == SCROLL_STATE_IDLE && !canScrollVertically(1);
+        ((Card) holder).setBody(text);
+        if (pinned) followGrowth = true;
+    }
+
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (followGrowth) {
+            removeCallbacks(alignTail);
+            post(alignTail);
+        }
     }
 
     private void jumpToLatest() {
@@ -85,11 +114,19 @@ final class ChatTranscript extends RecyclerView {
         @Override public int getItemViewType(int position) { return "user".equals(item(position).optString("role")) ? 1 : 0; }
         @Override public Card onCreateViewHolder(ViewGroup parent, int type) { return new Card(parent.getContext(), type == 1); }
         @Override public void onBindViewHolder(Card holder, int position) { holder.bind(item(position)); }
+        @Override public void onViewAttachedToWindow(Card holder) {
+            int p = holder.getBindingAdapterPosition();
+            if (p != NO_POSITION && "pending".equals(item(p).optString("status"))) {
+                String value = item(p).optString("text");
+                if (!value.isEmpty()) holder.setBody(value);
+            }
+        }
     }
 
     private final class Card extends ViewHolder {
         final TextView speaker, body;
         final boolean user;
+        private String rendered = "";
         Card(Context context, boolean user) {
             super(new LinearLayout(context));
             this.user = user;
@@ -135,6 +172,15 @@ final class ChatTranscript extends RecyclerView {
             speaker.setTextColor("interrupted".equals(status) || "error".equals(status) ? 0xffffbc93 : 0xff79e5c2);
             String displayed = text.isEmpty() ? empty : text;
             if (!displayed.contentEquals(body.getText())) body.setText(displayed);
+            rendered = text;
+        }
+
+        /** In-place text update for a streaming reply; no rebind, no blink. */
+        void setBody(String text) {
+            if (text.equals(rendered)) return;
+            if (!rendered.isEmpty() && text.startsWith(rendered)) body.append(text, rendered.length(), text.length());
+            else body.setText(text, TextView.BufferType.EDITABLE);
+            rendered = text;
         }
     }
 }

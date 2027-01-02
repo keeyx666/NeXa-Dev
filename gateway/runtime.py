@@ -30,6 +30,9 @@ class GatewayRuntime:
         self.verifier = verifier
         self.provider = OwnerModels(provider, local_provider)
         self.jobs = jobs
+        # Leave time for catalog lookup and commit after long completions.
+        budgets = [getattr(provider, '_deadline', None), getattr(local_provider, '_timeout', None)]
+        self._job_lease = min(3600, max([120] + [n + 45 for n in budgets if type(n) is int]))
         self.worker_heartbeat = WorkerHeartbeat(jobs)
         self.public_enabled = public_enabled
         self.model_router = None
@@ -147,7 +150,9 @@ class GatewayRuntime:
         from .public_access import permits
         return permits(self.public_policy, subject, model)
 
-    def run_one(self, *, lease_seconds=120):
+    def run_one(self, *, lease_seconds=None):
+        if lease_seconds is None:
+            lease_seconds = self._job_lease
         return self.gateway.run_one(self.provider.generate, lease_seconds=lease_seconds)
 
     def run_orchestrator(self):
@@ -286,8 +291,13 @@ def create_runtime(environ=None):
         models = _approved(_required(environ, 'NEXA_APPROVED_MODELS'), 'NEXA_APPROVED_MODELS')
         if any(model.startswith(LOCAL_PREFIX) for model in models):
             raise RuntimeError('NEXA_APPROVED_MODELS cannot use the owner-local namespace')
+        request_usage = environ.get('NEXA_LUCIF_USAGE', '0')
+        if request_usage not in ('0', '1'):
+            raise RuntimeError('NEXA_LUCIF_USAGE must be 0 or 1')
         provider = Lucif(_required(environ, 'LUCIF_API_KEY'), models,
-                         host=environ.get('NEXA_PROVIDER_HOST', 'lucif.ai'))
+                         host=environ.get('NEXA_PROVIDER_HOST', 'lucif.ai'),
+                         deadline=_optional_int(environ, 'NEXA_LUCIF_DEADLINE', 240, 30, 900),
+                         request_usage=request_usage == '1')
     max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
     tiers = _tiers(environ.get('NEXA_MODEL_TIERS'))
     return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,

@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -32,8 +33,14 @@ public final class ChatActivity extends Activity {
     private ChatGateway gateway;
     private ChatGateway.Operation operation;
     private long activeReply;
-    private String draft = "", streamText = "";
+    private String draft = "";
+    private long nextCheckpoint;
     private boolean diskBusy, visible, redraw;
+    // Coalesced partial writes: one pending write, always the newest text.
+    private final Object partialLock = new Object();
+    private String pendingPartial;
+    private long pendingPartialId;
+    private boolean partialScheduled;
     private NetworkMonitor network;
     private boolean networkReady;
 
@@ -71,8 +78,13 @@ public final class ChatActivity extends Activity {
     }
 
     private <T> void access(String notice, DiskWork<T> task, Consumer<T> complete) {
+        access(notice, task, complete, true);
+    }
+
+    private <T> void access(String notice, DiskWork<T> task, Consumer<T> complete, boolean rebuild) {
         diskBusy = true;
-        render(notice);
+        if (rebuild) render(notice);
+        else pane.feedback(notice);
         DISK.execute(() -> {
             try {
                 T result = task.run();
@@ -118,6 +130,7 @@ public final class ChatActivity extends Activity {
         pane.button(nav, getString(R.string.action_owner_control), false, !busy,
                 () -> startActivity(new Intent(this, OwnerControlActivity.class)));
         pane.feedback(notice);
+        if (operation != null && operation.jobs == null) pane.speed("Menunggu teks…");
         if (view == null) {
             if (!busy) pane.button(pane.row(pane.root), "Muat ulang riwayat", true, true, this::reload);
             pane.install();
@@ -291,7 +304,8 @@ public final class ChatActivity extends Activity {
             else {
                 ChatGateway.Operation op = start(reply, false, "Menghubungi gateway NeXa…");
                 op.stream(gateway.token, model, submission.messages, value -> partial(op, reply.id, value),
-                        tool -> { if (operation == op) pane.feedback("Tool: " + tool); },
+                        speed -> { if (operation == op && visible) pane.speed(speed); },
+                        tool -> { if (operation == op) pane.feedback(tool); },
                         result -> finish(op, result));
             }
         });
@@ -301,7 +315,7 @@ public final class ChatActivity extends Activity {
         ChatGateway.Operation op = new ChatGateway.Operation(ui, durable);
         operation = op;
         activeReply = reply.id;
-        streamText = reply.text;
+        nextCheckpoint = 0;
         render(notice);
         return op;
     }
@@ -316,13 +330,41 @@ public final class ChatActivity extends Activity {
 
     private void partial(ChatGateway.Operation op, long id, String text) {
         if (operation != op || text.length() > ChatArchive.MAX_TEXT) return;
-        streamText = text;
+        if (nextCheckpoint == 0) pane.feedback("Menerima balasan…");
         try {
             int index = view.page.partial(id, text);
-            if (index >= 0) pane.transcript.refreshMessage(index);
+            if (index >= 0) pane.transcript.updateMessage(index, text);
         } catch (JSONException invalid) { pane.feedback("Tampilan balasan sementara belum bisa diperbarui."); }
+        long now = SystemClock.elapsedRealtime();
+        if (now >= nextCheckpoint) {
+            nextCheckpoint = now + 1000;
+            queuePartial(id, text);
+        }
+    }
+
+    /**
+     * Persist the newest partial text without queueing one full-text write per
+     * delta. A long answer used to enqueue hundreds of rewrites on the single
+     * disk thread, so the UI fell behind the stream.
+     */
+    private void queuePartial(long id, String text) {
+        synchronized (partialLock) {
+            pendingPartialId = id;
+            pendingPartial = text;
+            if (partialScheduled) return;
+            partialScheduled = true;
+        }
         DISK.execute(() -> {
-            try { archive.update(id, "pending", text); }
+            long writeId;
+            String writeText;
+            synchronized (partialLock) {
+                writeId = pendingPartialId;
+                writeText = pendingPartial;
+                pendingPartial = null;
+                partialScheduled = false;
+            }
+            if (writeText == null) return;
+            try { archive.update(writeId, "pending", writeText); }
             catch (Exception ignored) { }
         });
     }
@@ -332,7 +374,12 @@ public final class ChatActivity extends Activity {
         long id = activeReply;
         operation = null;
         activeReply = 0;
-        streamText = "";
+        if (op.jobs == null && !result.text.isEmpty()) {
+            try {
+                int index = view.page.partial(id, result.text);
+                if (index >= 0) pane.transcript.updateMessage(index, result.text);
+            } catch (JSONException ignored) { /* Final update still goes to the archive. */ }
+        }
         if (result.expired) gateway.token = "";
         if (result.status == null) render(result.notice);
         else persistReply(id, result.status, result.text, result.notice);
@@ -342,7 +389,7 @@ public final class ChatActivity extends Activity {
         access("Menyimpan status…", () -> {
             archive.update(id, status, text);
             return new ChatHistory.View(archive, 0, false);
-        }, next -> show(next, notice));
+        }, next -> show(next, notice), pane == null || pane.speed == null);
     }
 
     private void confirmCancel(ChatArchive.Message reply) {
@@ -364,7 +411,6 @@ public final class ChatActivity extends Activity {
         ChatGateway.Operation op = operation;
         operation = null;
         activeReply = 0;
-        streamText = "";
         if (op != null) op.detach();
     }
 
@@ -377,7 +423,7 @@ public final class ChatActivity extends Activity {
         ChatGateway.Operation op = operation;
         if (op == null || op.jobs != null) return;
         op.detach();
-        finish(op, new ChatJobFlow.Outcome("interrupted", streamText, "Streaming dihentikan.", false));
+        finish(op, new ChatJobFlow.Outcome("interrupted", op.received(), "Streaming dihentikan.", false));
     }
 
     @Override protected void onStart() {
@@ -420,7 +466,10 @@ public final class ChatActivity extends Activity {
         visible = false;
         if (network != null) network.stop();
         if (operation != null && operation.jobs != null) { detach(); redraw = true; }
-        else saveDraft();
+        else if (operation != null) {
+            String latest = operation.received();
+            if (!latest.isEmpty()) queuePartial(activeReply, latest);
+        } else saveDraft();
         super.onStop();
     }
 

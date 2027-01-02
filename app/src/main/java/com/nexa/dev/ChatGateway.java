@@ -40,7 +40,12 @@ final class ChatGateway {
         modelInput.setHint("ID model untuk pesan baru");
         modelInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});
         modelInput.setText(model);
+        CheckBox mode = new CheckBox(pane.host);
         form.addView(modelInput);
+        pane.button(pane.row(form), "Lucif Flash · streaming", false, true, () -> {
+            modelInput.setText("lucif-flash");
+            mode.setChecked(false);
+        });
         EditText session = new EditText(pane.host);
         session.setHint("Token sesi owner (tidak disimpan)");
         session.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -48,8 +53,7 @@ final class ChatGateway {
         session.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         session.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
         form.addView(session);
-        CheckBox mode = new CheckBox(pane.host);
-        mode.setText("Simpan job di server agar bisa dilanjutkan");
+        mode.setText("Simpan job di server (tanpa streaming langsung)");
         mode.setChecked(durable);
         form.addView(mode);
         ScrollView scroll = new ScrollView(pane.host);
@@ -83,6 +87,9 @@ final class ChatGateway {
         private final GatewayClient stream;
         private final Handler ui;
         private Thread thread;
+        private ReplyStream reply;
+        private Runnable draw, tick;
+        private volatile boolean detached;
 
         Operation(Handler ui, boolean durable) {
             this.ui = ui;
@@ -102,35 +109,54 @@ final class ChatGateway {
         }
 
         void stream(String token, String model, JSONArray messages, Consumer<String> partial,
-                    Consumer<ChatJobFlow.Outcome> done) {
-            stream(token, model, messages, partial, null, done);
-        }
-
-        void stream(String token, String model, JSONArray messages, Consumer<String> partial,
-                    Consumer<String> tool, Consumer<ChatJobFlow.Outcome> done) {
+                    Consumer<String> speed, Consumer<String> tool, Consumer<ChatJobFlow.Outcome> done) {
+            reply = new ReplyStream(SystemClock.elapsedRealtime());
+            draw = () -> {
+                if (!detached) partial.accept(reply.frame(SystemClock.elapsedRealtime()));
+            };
+            tick = new Runnable() {
+                @Override public void run() {
+                    if (detached) return;
+                    speed.accept(reply.live(SystemClock.elapsedRealtime()));
+                    ui.postDelayed(this, 250);
+                }
+            };
+            tick.run();
             start(() -> {
-                StringBuilder text = new StringBuilder();
-                long[] last = {0};
                 ChatJobFlow.Outcome result;
                 try {
-                    stream.stream(token, model, messages, delta -> {
-                        text.append(delta);
-                        long now = SystemClock.elapsedRealtime();
-                        // Keep streaming perceptibly live while bounding UI redraws.
-                        if (last[0] == 0 || now - last[0] >= 80) {
-                            last[0] = now;
-                            String value = text.toString();
-                            ui.post(() -> partial.accept(value));
+                    stream.stream(token, model, messages, new GatewayClient.Listener() {
+                        @Override public void delta(String delta) {
+                            long delay = reply.append(delta, SystemClock.elapsedRealtime());
+                            if (delay >= 0 && !detached) ui.postDelayed(draw, delay);
                         }
-                    }, tool == null ? null : (name, status) -> ui.post(() -> tool.accept(name + " " + status)));
-                    result = new ChatJobFlow.Outcome("complete", text.toString(), "Balasan tersimpan.", false);
+                        @Override public void usage(int tokens) { reply.usage(tokens); }
+                    }, (name, status) -> {
+                        String action = "done".equals(status) ? "Selesai" : "denied".equals(status)
+                                ? "Ditolak" : "Menjalankan";
+                        ui.post(() -> { if (!detached) tool.accept(action + " · " + name); });
+                    });
+                    result = new ChatJobFlow.Outcome("complete", reply.text(),
+                            reply.summary(SystemClock.elapsedRealtime()), false);
                 } catch (Exception failure) {
-                    result = new ChatJobFlow.Outcome("error", text.toString(),
-                            "Streaming gagal. Periksa jaringan, sesi owner, dan izin model.", false);
+                    String message = failure instanceof GatewayClient.RequestException ? failure.getMessage()
+                            : "Streaming gagal. Periksa jaringan, sesi owner, dan izin model.";
+                    result = new ChatJobFlow.Outcome("error", reply.text(), message, false);
                 }
                 ChatJobFlow.Outcome finished = result;
-                ui.post(() -> done.accept(finished));
+                ui.post(() -> {
+                    if (detached) return;
+                    stopFrames();
+                    done.accept(finished);
+                });
             });
+        }
+
+        String received() { return reply == null ? "" : reply.text(); }
+
+        private void stopFrames() {
+            if (tick != null) ui.removeCallbacks(tick);
+            if (draw != null) ui.removeCallbacks(draw);
         }
 
         private void start(Runnable task) {
@@ -139,6 +165,8 @@ final class ChatGateway {
         }
 
         void detach() {
+            detached = true;
+            stopFrames();
             if (thread != null) thread.interrupt();
             new Thread(jobs == null ? stream::cancel : jobs::close, "nexa-chat-detach").start();
         }

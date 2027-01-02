@@ -138,3 +138,10 @@ Scope: cabang `NeXa-Dev-Final`, lokal saja (tanpa push/dispatch GitHub).
   - `lucif-flash` + `workspace_file_read` (grant `read` scope `workspace:dev`): HTTP 200, event running/done, jawaban "Baris pertama README.md: `# NeXa Dev`" (7,1 dtk).
 - Uji HTTP dengan adapter palsu: `skill_read` sukses, `terminal_sandbox` dijawab `{"error":"tool_denied"}` dan event `denied`.
 - Suite penuh ulang setelah perbaikan: **380 tes OK, 1 skipped** (58,570 dtk).
+
+## 2 Jan 2027 — streaming, metrik dan jeda (lokal, basis adce854)
+
+- `ReplyStream` menggabungkan delta yang menunggu frame (48 ms), menampilkan waktu tunggu, TTFT dan estimasi bergerak (`≈`, 4 titik kode/token, jendela 2 dtk, tick 250 ms). Angka rata-rata akhir memakai durasi end-to-end; hanya hitungan `completion_tokens` sah yang ditampilkan tanpa `≈`. Tidak menyamakan karakter/chunk dengan token terukur.
+- Chat: perbaiki pemanggilan RecyclerView, append badan pesan, ikuti pertambahan tinggi hanya bila di ujung bawah, batasi checkpoint SQLite dan simpan balasan terakhir saat selesai/Stop. Pilihan cepat Lucif Flash tidak mengganti model tersimpan diam-diam.
+- Gateway: parser SSE bersama, deadline Lucif 30–900 dtk (bawaan 240), batas idle terpisah dari koneksi, lease job mengikuti anggaran; `NEXA_LUCIF_USAGE=1` hanya bila upstream mendukung `stream_options`. Hitungan keluar selepas `[DONE]`, bukan di tengah balasan. Tidak ada kirim ulang saat TypeError. Perintah biasa dan durable tetap berupa teks.
+- 29 tes gateway dan 4 tes metrik lulus; 5 tes unit `ReplyStreamTest` lulus termasuk parser SSE. Gradle pertama menolak nama file `aapt2wrap`; biner cache AGP 8.10.1 di /tmp/aapt2x dan wrapper host bernama `aapt2` berhasil. Bukti JVM bukan pengukuran UI perangkat atau percepatan inferensi Lucif.

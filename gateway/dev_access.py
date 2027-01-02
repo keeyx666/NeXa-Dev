@@ -54,34 +54,37 @@ def _read_chat(env):
     return data['model'], validate_messages(data['messages'])
 
 
+def _frames(source):
+    total = yield from source
+    if type(total) is int and 0 < total <= 10000000:
+        yield total
+
+
 def _events(source, start, *, on_complete=None):
-    """Start the HTTP response only after a valid first delta. Never fake completion."""
+    """Send only typed SSE frames; activity/usage alone cannot prove completion."""
     started = False
     units = 0
     try:
-        for delta in source:
+        for delta in _frames(source):
             if isinstance(delta, ToolActivity):
-                if not started:
-                    start('200 OK', [('Content-Type', 'text/event-stream; charset=utf-8'),
-                                     ('Cache-Control', 'no-store'), ('X-Accel-Buffering', 'no')])
-                    started = True
                 payload = {'nexa_tool': {'name': delta.name, 'status': delta.status}}
-                yield b'data: ' + json.dumps(payload, separators=(',', ':')).encode('ascii') + b'\n\n'
-                continue
-            if not isinstance(delta, str):
-                raise ValueError
-            if not delta:
-                continue
-            units += len(delta.encode('utf-16-le')) // 2
-            if units > 64000:
+            elif type(delta) is int and units:
+                payload = {'usage': {'completion_tokens': delta}, 'choices': []}
+            elif isinstance(delta, str):
+                if not delta:
+                    continue
+                units += len(delta.encode('utf-16-le')) // 2
+                if units > 64000:
+                    raise ValueError
+                payload = {'choices': [{'delta': {'content': delta}}]}
+            else:
                 raise ValueError
             if not started:
                 start('200 OK', [('Content-Type', 'text/event-stream; charset=utf-8'),
                                  ('Cache-Control', 'no-store'), ('X-Accel-Buffering', 'no')])
                 started = True
-            payload = {'choices': [{'delta': {'content': delta}}]}
             yield b'data: ' + json.dumps(payload, separators=(',', ':')).encode('ascii') + b'\n\n'
-        if not started:
+        if not units:
             raise ProviderUnavailable
         if on_complete is not None:
             try:
@@ -147,13 +150,6 @@ class DevGateway:
             return None
         return [('Retry-After', str(max(1, int(retry_after + 0.999))))]
 
-    def _open_stream(self, model, messages, specs, sink):
-        """Adapters that predate tool support are called with the old signature."""
-        try:
-            return self.stream(model, messages, tools=specs, tool_sink=sink)
-        except TypeError:
-            return self.stream(model, messages)
-
     def _tool_loop(self, model, messages):
         """Yield text deltas, running server-allowed tools between model turns.
 
@@ -165,15 +161,17 @@ class DevGateway:
         from .tools import ToolRegistryError
         specs = self.tools.model_specs() if self.tools is not None else []
         if not specs:
-            yield from self.stream(model, messages)
-            return
+            return (yield from self.stream(model, messages))
         conversation = list(messages)
+        total = 0
         for round_index in range(MAX_TOOL_ROUNDS):
             accumulator = ToolCallAccumulator()
-            for delta in self._open_stream(model, conversation, specs, accumulator):
-                yield delta
+            # A TypeError is not a reason to replay a request with no tools.
+            turn = self.stream(model, conversation, tools=specs, tool_sink=accumulator)
+            usage = yield from turn
+            total = total + usage if total is not None and type(usage) is int and usage > 0 else None
             if not accumulator:
-                return
+                return total
             try:
                 calls = accumulator.finish()
             except ToolCallError:

@@ -8,44 +8,14 @@ from time import monotonic
 from .dev_access import ProviderRateLimited
 from .jobs import ProviderUnavailable
 from .resilience import CircuitBreaker, ProviderHealth, backoff_delay
-from .validation import strict_json, valid_model, validate_messages
+from .validation import strict_json, valid_model, validate_messages, validate_conversation
+from .provider_sse import completion
 
 # Owner-local models are served by a loopback llama.cpp OpenAI-compatible server.
 LOCAL_PREFIX = 'local/'
 _ENDPOINT = re.compile(r'http://127\.0\.0\.1:([1-9][0-9]{0,4})(/v1)?/?\Z')
 _MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*){0,2}(?::[A-Za-z0-9][A-Za-z0-9_.-]*)?')
-_EVENT_MAX = 256 * 1024
 _MAX_CATALOG = 1024 * 1024
-_MAX_STREAM = 4 * 1024 * 1024
-
-
-def _sse_events(response, deadline):
-    data = []
-    total = size = 0
-    while True:
-        if monotonic() >= deadline:
-            raise ProviderUnavailable
-        line = response.readline(_EVENT_MAX + 1)
-        total += len(line)
-        if not line or len(line) > _EVENT_MAX or total > _MAX_STREAM:
-            raise ProviderUnavailable
-        line = line.rstrip(b'\r\n')
-        if not line:
-            if data:
-                yield b'\n'.join(data).decode('utf-8')
-                data.clear()
-                size = 0
-            continue
-        field, _, value = line.partition(b':')
-        if value.startswith(b' '):
-            value = value[1:]
-        if field == b'event' and value == b'error':
-            raise ProviderUnavailable
-        if field == b'data':
-            size += len(value) + 1
-            if size > _EVENT_MAX:
-                raise ProviderUnavailable
-            data.append(value)
 
 
 class LlamaLocalProvider:
@@ -77,6 +47,9 @@ class LlamaLocalProvider:
         try:
             with closing(self._connect('127.0.0.1', self._port, timeout=20)) as connection:
                 connection.request(method, path, body=body, headers=headers)
+                sock = getattr(connection, 'sock', None)
+                if body is not None and sock is not None:
+                    sock.settimeout(min(90, self._timeout))
                 with closing(connection.getresponse()) as response:
                     if response.status == 429:
                         raise ProviderRateLimited
@@ -115,56 +88,14 @@ class LlamaLocalProvider:
     def stream(self, model, messages, tools=None, tool_sink=None):
         if model not in self._models:
             raise PermissionError('Model not approved')
-        validate_messages(messages)
+        (validate_messages if tools is None else validate_conversation)(messages)
         payload = {'model': model, 'messages': messages, 'stream': True}
         if tools is not None:
             payload['tools'] = tools
         body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         deadline = monotonic() + self._timeout
-        units = 0
-        meaningful = False
         with self._open('POST', self._path('/chat/completions'), 'text/event-stream', body) as response:
-            for event in _sse_events(response, deadline):
-                if event == '[DONE]':
-                    if not meaningful:
-                        raise ProviderUnavailable
-                    return
-                payload = strict_json(event)
-                if not isinstance(payload, dict) or 'error' in payload:
-                    raise ProviderUnavailable
-                choices = payload.get('choices')
-                if not isinstance(choices, list) or len(choices) > 1:
-                    raise ProviderUnavailable
-                if not choices:
-                    continue
-                choice = choices[0]
-                if not isinstance(choice, dict) or choice.get('index', 0) != 0:
-                    raise ProviderUnavailable
-                finish = choice.get('finish_reason')
-                allowed_finish = (None, 'stop', 'tool_calls') if tools is not None else (None, 'stop')
-                if finish not in allowed_finish:
-                    raise ProviderUnavailable
-                delta = choice.get('delta')
-                if not isinstance(delta, dict) or 'function_call' in delta:
-                    raise ProviderUnavailable
-                if 'tool_calls' in delta:
-                    if tools is None or tool_sink is None:
-                        raise ProviderUnavailable
-                    tool_sink.add(delta['tool_calls'])
-                    meaningful = True
-                    continue
-                text = delta.get('content')
-                if text is None:
-                    continue
-                if not isinstance(text, str):
-                    raise ProviderUnavailable
-                units += len(text.encode('utf-16-le')) // 2
-                if units > 64_000:
-                    raise ProviderUnavailable
-                meaningful |= bool(text.strip())
-                for offset in range(0, len(text), 8192):
-                    yield text[offset:offset + 8192]
-            raise ProviderUnavailable
+            return (yield from completion(response, deadline, monotonic, tools, tool_sink))
 
     def generate(self, model, messages, tools=None, tool_sink=None):
         try:
@@ -354,12 +285,13 @@ class OwnerModels:
 
             def observed(source=stream, chosen=adapter, since=started):
                 try:
-                    yield from source
+                    total = yield from source
                 except Exception:
                     self._finish(chosen, False, since)
                     raise
                 else:
                     self._finish(chosen, True, since)
+                    return total
                 finally:
                     close = getattr(source, 'close', None)
                     if close is not None:

@@ -39,17 +39,26 @@ final class SseReader {
                 if(event.equals("[DONE]")){if(chars==0)throw new IOException("Respons kosong");return;}
                 JSONObject obj=new JSONObject(event);
                 if(obj.has("error"))throw new IOException("Gateway melaporkan kesalahan stream");
+                JSONObject usage = obj.optJSONObject("usage");
+                if (usage != null) {
+                    Object count = usage.opt("completion_tokens");
+                    if (count instanceof Integer || count instanceof Long) {
+                        long n = ((Number) count).longValue();
+                        if (n > 0 && n <= 10000000) listener.usage((int)n);
+                    }
+                }
                 JSONObject activity=obj.optJSONObject("nexa_tool");
                 if(activity!=null){
                     String name=activity.optString("name",""), status=activity.optString("status","");
-                    if(tools!=null && !name.isEmpty() && name.length()<=64 && status.length()<=16) tools.tool(name,status);
+                    if(tools!=null && name.matches("[a-z][a-z0-9_.-]{0,63}") && status.matches("running|done|denied")) tools.tool(name,status);
                     continue;
                 }
                 JSONArray choices=obj.optJSONArray("choices");
                 if(choices==null || choices.length()==0)continue;
                 JSONObject delta=choices.getJSONObject(0).optJSONObject("delta");
                 if(delta==null || delta.isNull("content"))continue;
-                String text=delta.optString("content","");chars+=text.length();
+                if (!(delta.get("content") instanceof String)) throw new IOException("Delta bukan teks");
+                String text=delta.getString("content");chars+=text.length();
                 if(chars>ChatState.MAX_TEXT)throw new IOException("Respons melebihi batas penyimpanan");
                 if(!text.isEmpty())listener.delta(text);
                 if(consumed.length>0)consumed[0]=chars;

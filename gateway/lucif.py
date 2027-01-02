@@ -7,61 +7,35 @@ from threading import Lock
 
 from .dev_access import ProviderRateLimited, _valid_model
 from .jobs import ProviderUnavailable
+from .provider_sse import MAX_EVENT, MAX_STREAM, completion
+from .validation import strict_json, validate_conversation
 
 DEFAULT_HOST = 'lucif.ai'
 HOST = DEFAULT_HOST
 MAX_CATALOG = 1024 * 1024
-MAX_EVENT = 256 * 1024
-MAX_STREAM = 4 * 1024 * 1024
 # Bound positive catalog staleness; upstream still authorizes each completion.
 CATALOG_TTL = 10.0
-
-
-def _events(response, deadline):
-    """Only dispatch complete SSE events. EOF is not an upstream completion."""
-    data = []
-    total = size = 0
-    while True:
-        if monotonic() >= deadline:
-            raise ProviderUnavailable
-        line = response.readline(MAX_EVENT + 1)
-        total += len(line)
-        if not line or len(line) > MAX_EVENT or total > MAX_STREAM:
-            raise ProviderUnavailable
-        line = line.rstrip(b'\r\n')
-        if not line:
-            if data:
-                yield b'\n'.join(data).decode('utf-8')
-                data.clear()
-                size = 0
-            continue
-        field, _, value = line.partition(b':')
-        if value.startswith(b' '):
-            value = value[1:]
-        if field == b'event' and value == b'error':
-            raise ProviderUnavailable
-        if field == b'data':
-            size += len(value) + 1
-            if size > MAX_EVENT:
-                raise ProviderUnavailable
-            data.append(value)
 
 
 class Lucif:
     """OpenAI-compatible remote provider (lucif.ai via api key)."""
 
-    def __init__(self, api_key, approved, *, connect=HTTPSConnection, host=None):
+    def __init__(self, api_key, approved, *, connect=HTTPSConnection, host=None, deadline=240, request_usage=False):
         if not isinstance(api_key, str) or not 1 <= len(api_key) <= 4096 or \
            not api_key.isascii() or not api_key.isprintable() or ' ' in api_key:
             raise ValueError('Invalid provider credential')
         if (not isinstance(approved, (list, tuple, set, frozenset)) or not approved or
                 not all(_valid_model(model) for model in approved)):
             raise ValueError('An approved model catalog is required')
+        if type(deadline) is not int or not 30 <= deadline <= 900:
+            raise ValueError('Invalid provider deadline')
         host = DEFAULT_HOST if host is None else host
         # This adapter carries the Lucif credential: never send it to an
         # operator-supplied arbitrary hostname or a provider-selected redirect.
         if host != DEFAULT_HOST:
             raise ValueError('Lucif credential requires the approved provider host')
+        self._deadline = deadline
+        self._request_usage = request_usage
         self._approved = frozenset(approved)
         self._key = api_key
         self._connect = connect
@@ -82,6 +56,11 @@ class Lucif:
         try:
             with closing(self._connect(self._host, timeout=20)) as connection:
                 connection.request(method, path, body=body, headers=headers)
+                # A connection deadline is not an idle timeout. Slow first deltas
+                # used to hit the 20s connect budget before the stream deadline.
+                sock = getattr(connection, 'sock', None)
+                if payload is not None and sock is not None:
+                    sock.settimeout(min(90, self._deadline))
                 with closing(connection.getresponse()) as response:
                     if response.status == 429:
                         raise ProviderRateLimited
@@ -106,7 +85,7 @@ class Lucif:
                 raw = response.read(MAX_CATALOG + 1)
                 if len(raw) > MAX_CATALOG:
                     raise ProviderUnavailable
-                data = json.loads(raw.decode('utf-8'))['data']
+                data = strict_json(raw)['data']
                 if not isinstance(data, list):
                     raise ProviderUnavailable
                 ids = set()
@@ -122,56 +101,15 @@ class Lucif:
     def stream(self, model, messages, tools=None, tool_sink=None):
         if model not in self._approved:
             raise PermissionError('Model not approved')
-        deadline = monotonic() + 80
-        units = 0
-        meaningful = False
+        deadline = monotonic() + self._deadline
         payload = {'model': model, 'messages': messages, 'stream': True}
+        if self._request_usage:
+            payload['stream_options'] = {'include_usage': True}
         if tools is not None:
+            validate_conversation(messages)
             payload['tools'] = tools
         with self._open('POST', '/v1/chat/completions', payload) as response:
-            for event in _events(response, deadline):
-                if event == '[DONE]':
-                    if not meaningful:
-                        raise ProviderUnavailable
-                    return
-                payload = json.loads(event)
-                if not isinstance(payload, dict) or 'error' in payload:
-                    raise ProviderUnavailable
-                choices = payload['choices']
-                if not isinstance(choices, list) or len(choices) > 1:
-                    raise ProviderUnavailable
-                if not choices:
-                    continue
-                choice = choices[0]
-                if choice.get('index', 0) != 0:
-                    raise ProviderUnavailable
-                finish = choice.get('finish_reason')
-                allowed_finish = (None, 'stop', 'tool_calls') if tools is not None else (None, 'stop')
-                if finish not in allowed_finish:
-                    raise ProviderUnavailable
-                delta = choice['delta']
-                if not isinstance(delta, dict) or 'function_call' in delta:
-                    raise ProviderUnavailable
-                if 'tool_calls' in delta:
-                    if tools is None or tool_sink is None:
-                        raise ProviderUnavailable
-                    tool_sink.add(delta['tool_calls'])
-                    meaningful = True
-                    continue
-                text = delta.get('content')
-                if text is None:
-                    continue
-                if not isinstance(text, str):
-                    raise ProviderUnavailable
-                units += len(text.encode('utf-16-le')) // 2
-                if units > 64000:
-                    raise ProviderUnavailable
-                meaningful |= bool(text.strip())
-                for offset in range(0, len(text), 8192):
-                    yield text[offset:offset + 8192]
-            # Only the explicit SSE terminator proves complete generation;
-            # EOF after a partial delta must never become a successful job.
-            raise ProviderUnavailable
+            return (yield from completion(response, deadline, monotonic, tools, tool_sink))
 
     def generate(self, model, messages, tools=None, tool_sink=None):
         try:

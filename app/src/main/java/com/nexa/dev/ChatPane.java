@@ -24,6 +24,7 @@ final class ChatPane {
     final Activity host;
     final LinearLayout root;
     TextView notice;
+    TextView speed;
     EditText composer;
     ChatTranscript transcript;
 
@@ -102,6 +103,18 @@ final class ChatPane {
         }
         notice.setText(message);
         notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** Live token-rate line shown while a reply streams. */
+    void speed(String message) {
+        if (speed == null) {
+            speed = text(root, "", 12, MUTED);
+            speed.setSingleLine(true);
+            speed.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            speed.setTypeface(Typeface.MONOSPACE);
+        }
+        if (!message.contentEquals(speed.getText())) speed.setText(message);
+        speed.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     void history(JSONArray items, boolean online) {

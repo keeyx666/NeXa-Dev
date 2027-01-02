@@ -14,6 +14,7 @@ from .revocation_api import with_session_revocation
 from .session import SessionVerifier
 from .worker_health import WorkerHeartbeat
 from .lucif import Lucif
+from .universal import ClaudeProvider, GeminiProvider
 
 
 class GatewayRuntime:
@@ -21,14 +22,15 @@ class GatewayRuntime:
                  public_enabled=False, worker_required=False, worker_max_age=180, mcp_enabled=False,
                  local_provider=None, model_tiers=None, rate_limit_per_minute=0,
                  control_modules=False, tools_enabled=False, tool_allowlist=(),
-                 tool_workspace_root=None, tool_timeout=10, tool_skills_root=None):
+                 tool_workspace_root=None, tool_timeout=10, tool_skills_root=None,
+                 fallback_providers=None):
         if provider is None and local_provider is None:
             raise ValueError('At least one provider is required')
         if public_enabled and (provider is None or policy_models is None):
             raise ValueError('Public access requires a remote provider and owner policy management')
         self.owner_subject = owner_subject
         self.verifier = verifier
-        self.provider = OwnerModels(provider, local_provider)
+        self.provider = OwnerModels(provider, local_provider, fallback=fallback_providers)
         self.jobs = jobs
         # Leave time for catalog lookup and commit after long completions.
         budgets = [getattr(provider, '_deadline', None), getattr(local_provider, '_timeout', None)]
@@ -300,6 +302,23 @@ def create_runtime(environ=None):
                          host=environ.get('NEXA_PROVIDER_HOST', 'lucif.ai'),
                          deadline=_optional_int(environ, 'NEXA_LUCIF_DEADLINE', 240, 30, 900),
                          request_usage=request_usage == '1')
+    # Adapter universal owner-only: Claude dan Gemini sebagai fallback eksplisit.
+    extras = []
+    def _extra(prefix, cls, key_name, models_name):
+        api_key = environ.get(key_name)
+        raw_models = environ.get(models_name)
+        if (api_key is None) != (raw_models is None):
+            raise RuntimeError(key_name + ' and ' + models_name + ' must be configured together')
+        if api_key is None:
+            return None
+        approved = _approved(_required(environ, models_name), models_name)
+        return cls(api_key, approved)
+    for key_name, models_name, cls in (
+            ('NEXA_CLAUDE_API_KEY', 'NEXA_CLAUDE_MODELS', ClaudeProvider),
+            ('NEXA_GEMINI_API_KEY', 'NEXA_GEMINI_MODELS', GeminiProvider)):
+        adapter = _extra('', cls, key_name, models_name)
+        if adapter is not None:
+            extras.append((adapter, ''))
     max_active = _optional_int(environ, 'NEXA_MAX_ACTIVE_JOBS', 64, 1, 10000)
     tiers = _tiers(environ.get('NEXA_MODEL_TIERS'))
     return GatewayRuntime(owner_subject=owner, verifier=verifier, provider=provider,
@@ -311,7 +330,8 @@ def create_runtime(environ=None):
                           rate_limit_per_minute=rate_limit,
                           control_modules=control == '1', tools_enabled=tools == '1',
                           tool_allowlist=tool_allowlist, tool_workspace_root=tool_workspace_root,
-                          tool_timeout=tool_timeout, tool_skills_root=tool_skills_root)
+                          tool_timeout=tool_timeout, tool_skills_root=tool_skills_root,
+                          fallback_providers=extras or None)
 
 
 def create_application():

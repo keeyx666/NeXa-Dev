@@ -38,6 +38,8 @@ def app_nodes(root):
 
 def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=False, list_item=False, focused=False):
     visible, packages = [], []
+    labels = (label,) if isinstance(label, str) else label
+    wanted = tuple(value.casefold() for value in labels) if labels is not None else None
     last_error = None
     deadline = time.monotonic() + 45
     swipes = 0
@@ -53,9 +55,8 @@ def expect(label=None, *, clazz=None, clickable=False, scroll=False, prefix=Fals
                               for child in app_nodes(n)]
             for node in candidates:
                 value = node.get('text', '').casefold()
-                if label is not None:
-                    wanted = label.casefold()
-                    if not (value.startswith(wanted) if prefix else value == wanted):
+                if wanted is not None:
+                    if not (value.startswith(wanted) if prefix else value in wanted):
                         continue
                 if clazz is not None and node.get('class') != clazz:
                     continue
@@ -122,17 +123,24 @@ def launch():
     expect('NeXa Dev')
 
 
-def run(api, apk):
+def run(api, apk, *, release=False):
+    def localized(indonesian, english):
+        # The non-debuggable APK follows the emulator locale. Do not change app data.
+        return (indonesian, english) if release else indonesian
+
+    controls = localized('Kontrol', 'Controls')
+    history = localized('Riwayat', 'History')
+    compare = localized('Bandingkan dua jawaban', 'Compare two answers')
+    policy_notice = localized(POLICY_NOTICE, 'A comparison needs two active models.')
     actual_api = adb('shell', 'getprop', 'ro.build.version.sdk')
     assert actual_api == str(api), (api, actual_api)
     assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1', 'Expected an ephemeral CI emulator'
     adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
-    # The fixtures below assert Indonesian labels. GitHub runners boot in en-US
-    # and `system_locales` alone does not re-resolve resources for the already
-    # installed app, so seed the app's persisted language override after install.
     adb('shell', 'am', 'kill', APP)
     assert 'Success' in adb('install', '-r', apk, timeout=90)
-    pin_indonesian_locale()
+    if not release:
+        # Keep the existing deterministic Indonesian setup for debuggable fixtures.
+        pin_indonesian_locale()
     launch()
     expect('Mulai dari draf lokal')
     tap('Simpan offline')
@@ -159,7 +167,7 @@ def run(api, apk):
     tap('Model Lab')
     expect(LAB_HEADER)
     tap(CODE_PROMPT, scroll=True)
-    tap('Bandingkan dua jawaban', scroll=True)
+    tap(compare, scroll=True)
     expect('Jawaban A', scroll=True)
     expect('Jawaban B', scroll=True)
     tap('A', scroll=True)
@@ -167,24 +175,24 @@ def run(api, apk):
     tap('Periksa hasil', scroll=True)
     expect('Detail simulasi')
     tap('Tutup')
-    tap('Kontrol')
+    tap(controls)
     tap('Nonaktifkan ATLAS', scroll=True)
     tap('Terapkan')
     expect('ATLAS  ·  Nonaktif')
     tap('Model Lab')
-    expect(POLICY_NOTICE, scroll=True)
+    expect(policy_notice, scroll=True)
     adb('shell', 'am', 'force-stop', APP)
     launch()
     expect('draft second session', clazz='android.widget.EditText')
     tap('Model Lab')
-    expect(POLICY_NOTICE, scroll=True)
-    tap('Riwayat')
+    expect(policy_notice, scroll=True)
+    tap(history)
     expect('Pilihan: A', prefix=True)
-    tap('Kontrol')
+    tap(controls)
     tap('Aktifkan ATLAS', scroll=True)
     tap('Terapkan')
     tap('Model Lab')
-    expect('Bandingkan dua jawaban', clickable=True, scroll=True)
+    expect(compare, clickable=True, scroll=True)
     print(f'API {api}: offline composer, independent drafts, cold relaunch, Model Lab and local policy passed', flush=True)
 
 
@@ -218,9 +226,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('api', type=int)
     parser.add_argument('apk')
+    parser.add_argument('--release', action='store_true',
+                        help='Test a non-debuggable release without modifying app-private preferences.')
     options = parser.parse_args()
     try:
-        run(options.api, options.apk)
+        run(options.api, options.apk, release=options.release)
     except Exception:
         capture_failure()
         raise

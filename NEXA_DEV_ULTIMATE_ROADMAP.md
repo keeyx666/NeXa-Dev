@@ -40,6 +40,8 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 
 ## Batch 1 — Security & Stability (kerjakan dahulu)
 
+> 2 Jan 2027: secret scan dan smoke debug API 26/35 lulus pada `1a8ba4d`. Audit runtime release untuk push Dev dipisahkan dari signing distribusi. Verifikasi hasil release per SHA sebelum menandai checklist. [Bukti dan batas uji](DEVELOPMENT_CHECKPOINT.md).
+
 - [ ] Perbaiki release runtime API 35 dan periksa hasil emulator terbaru.
 - [ ] Verifikasi migrasi data lama, vault SQLCipher + Android Keystore, cold reopen, ciphertext tamper rejection, recovery fail-closed, dan rollback tanpa penghapusan data.
 - [ ] Backup dan restore portable terenkripsi, verifikasi password/format dan atomic restore; pertahankan opsi impor data lama secara aman dengan persetujuan user.

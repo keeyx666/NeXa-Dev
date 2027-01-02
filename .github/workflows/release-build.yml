@@ -1,7 +1,7 @@
 name: NeXa Dev release
 on:
   push:
-    branches: [mega-batch/nexa-dev-rebuild]
+    branches: [mega-batch/nexa-dev-rebuild, NeXa-Dev-Final]
     paths:
       - 'app/**'
       - 'checks/**'
@@ -25,8 +25,11 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      # Pushes to the active dev branch are runtime audits, not signing requests.
+      UNSIGNED_RUNTIME_AUDIT: ${{ github.event_name == 'push' && github.ref == 'refs/heads/NeXa-Dev-Final' && 'true' || 'false' }}
     outputs:
-      signed: ${{ steps.signing.outputs.signed }}
+      signed: ${{ steps.package.outputs.signed }}
       artifact: ${{ steps.package.outputs.artifact }}
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +54,7 @@ jobs:
           javac -encoding UTF-8 -d "$RUNNER_TEMP/tlspin-check" app/src/main/java/com/nexa/dev/TlsPin.java checks/TlsPinCheck.java
           java -cp "$RUNNER_TEMP/tlspin-check" com.nexa.dev.TlsPinCheck
       - name: Prepare permanent signing or an explicitly unsigned audit
+        if: env.UNSIGNED_RUNTIME_AUDIT == 'false'
         id: signing
         env:
           KEYSTORE_B64: ${{ secrets.NEXA_RELEASE_KEYSTORE_BASE64 }}
@@ -70,7 +74,13 @@ jobs:
       - name: Ensure compile SDK 36 (target and minimum API unchanged)
         run: |
           if [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then sdkmanager "platforms;android-36"; fi
+      - name: Lint and assemble optimized release for unsigned runtime audit
+        if: env.UNSIGNED_RUNTIME_AUDIT == 'true'
+        env:
+          NEXA_TLS_PINS: ${{ vars.NEXA_TLS_PINS }}
+        run: gradle --no-daemon :app:lintRelease :app:assembleRelease
       - name: Lint and assemble optimized release
+        if: env.UNSIGNED_RUNTIME_AUDIT == 'false'
         env:
           NEXA_RELEASE_STORE_PASSWORD: ${{ secrets.NEXA_RELEASE_STORE_PASSWORD }}
           NEXA_RELEASE_KEY_ALIAS: ${{ secrets.NEXA_RELEASE_KEY_ALIAS }}
@@ -80,10 +90,14 @@ jobs:
       - name: Verify pinned signer and package the real release APK
         id: package
         env:
-          SIGNED: ${{ steps.signing.outputs.signed }}
+          SIGNED: ${{ env.UNSIGNED_RUNTIME_AUDIT == 'true' && 'false' || steps.signing.outputs.signed }}
           EXPECTED_CERT_SHA256: ${{ vars.NEXA_RELEASE_CERT_SHA256 }}
         run: |
           set -euo pipefail
+          case "$SIGNED" in
+            true|false) ;;
+            *) echo '::error::Release signing state not established'; exit 1 ;;
+          esac
           if [ "$SIGNED" = true ]; then
             source=app/build/outputs/apk/release/app-release.apk
             filename=NeXa-Dev-release.apk
@@ -98,7 +112,7 @@ jobs:
           python checks/release_apk.py --apk "release-out/$filename" --tools "$ANDROID_HOME/build-tools/35.0.0" --out release-out --signed "$SIGNED"
           printf '%s\n' "$GITHUB_SHA" > release-out/commit.txt
           (cd release-out && sha256sum *.apk | tee SHA256SUMS)
-          printf 'artifact=%s\n' "$artifact" >> "$GITHUB_OUTPUT"
+          printf 'artifact=%s\nsigned=%s\n' "$artifact" "$SIGNED" >> "$GITHUB_OUTPUT"
           {
             echo '## NeXa Dev release candidate'
             echo "Commit: $GITHUB_SHA"
@@ -184,7 +198,7 @@ jobs:
           arch: ${{ matrix.arch }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 -u checks/emulator_smoke.py ${{ matrix.api }} "$RUNNER_TEMP/nexa-release-under-test.apk"
+          script: python3 -u checks/emulator_smoke.py ${{ matrix.api }} "$RUNNER_TEMP/nexa-release-under-test.apk" --release
       - name: Publish failure diagnostics only
         if: failure()
         uses: actions/upload-artifact@v4

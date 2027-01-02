@@ -22,8 +22,8 @@ final class ChatGateway {
 
     ChatGateway(SharedPreferences prefs) {
         this.prefs = prefs;
-        String savedModel = prefs.getString("model", "local/qwen2.5-coder-14b-instruct");
-        model = savedModel == null || savedModel.isEmpty() ? "local/qwen2.5-coder-14b-instruct" : savedModel;
+        String savedModel = prefs.getString("model", "lucif-uncen");
+        model = savedModel == null || savedModel.isEmpty() ? "lucif-uncen" : savedModel;
         // Old Astra IDs must not become network requests, including restored preferences.
         if (model.equalsIgnoreCase("astra") || model.regionMatches(true, 0, "astra/", 0, 6)) model = "";
         durable = prefs.getBoolean("durable_jobs", false);

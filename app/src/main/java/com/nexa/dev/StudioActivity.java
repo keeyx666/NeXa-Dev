@@ -198,7 +198,9 @@ public final class StudioActivity extends Activity {
         capture(); String id = current.id;
         new AlertDialog.Builder(this).setTitle("Tambahkan ke draf chat?")
                 .setMessage("Hanya prompt/memory yang SUDAH DISIMPAN" + (document == 0 ? "" : " dan lampiran pilihan") +
-                        " akan disalin ke draf sesi aktif. Tidak dikirim sekarang. Tinjau draf; bila nanti Kirim ke gateway ditekan, teks ini ikut terkirim sebagai pesan pengguna, bukan instruksi sistem.")
+                        (BuildConfig.ASTRA_EMBEDDED
+                                ? " akan disalin ke draf Astra di perangkat. Tinjau lalu pilih Kirim untuk memprosesnya secara lokal."
+                                : " akan disalin ke draf sesi aktif. Tidak dikirim sekarang. Tinjau draf; bila nanti Kirim ke gateway ditekan, teks ini ikut terkirim sebagai pesan pengguna, bukan instruksi sistem."))
                 .setNegativeButton("Batal", null).setPositiveButton("Tambahkan ke draf", (d, n) -> work("Menambahkan konteks…", store -> {
                     try (ChatArchive archive = new ChatArchive(getApplicationContext())) {
                         archive.initializeFromPreferences(getSharedPreferences("nexa_chat", MODE_PRIVATE));

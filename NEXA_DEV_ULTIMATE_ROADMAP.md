@@ -53,6 +53,8 @@ Kalimat kunci: **LANJUT NEXA DEV — ULTIMATE ROADMAP, START FROM CHECKPOINT.**
 
 ## Batch 2 — AI Core, Multi-Provider & Smart Routing
 
+> 2 Jan 2027 · [Astra Dev lokal](docs/astra-dev.md): varian `:app:astraLocal` opt-in, bukan pengalihan gateway. Qwen3-0.6B Q8_0 dijalankan langsung dalam `com.nexa.dev` tanpa izin internet dan tanpa biaya API. Jalur loopback RikkaHub terpisah. APK aktual lolos audit lokal; instalasi dan inferensi di UI Android belum terverifikasi. Target lama mengenai provider server di bawah bukan konfigurasi varian Astra.
+
 - [ ] Satu provider aktif: adapter Lucif (`lucif.ai`) plus provider lokal Ollama-compatible (`nexa-local/`); Multi-Provider Engine dihentikan sebagai kebijakan keamanan.
 - [ ] Tambah, hapus, aktif/nonaktif provider dan model; daftar capability sebenarnya, katalog server, health check dan model availability.
 - [ ] Smart Model Router sesuai tugas, modality, capability, context budget dan preferensi owner.

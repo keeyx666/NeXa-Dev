@@ -33,7 +33,7 @@ final class StudioStore extends VaultDatabase {
     }
 
     StudioStore(Context context) {
-        super(context, "nexa_studio.db", "workspaces", "documents", "studio_selection");
+        super(context, BuildConfig.ASTRA_EMBEDDED ? "astra_studio.db" : "nexa_studio.db", "workspaces", "documents", "studio_selection");
     }
     @Override public void onConfigure(SQLiteDatabase db) { db.setForeignKeyConstraintsEnabled(true); }
     @Override public void onCreate(SQLiteDatabase db) {

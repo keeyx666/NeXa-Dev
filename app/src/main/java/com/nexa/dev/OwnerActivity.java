@@ -76,6 +76,10 @@ public final class OwnerActivity extends OwnerAccess {
         Button chat = new Button(this); chat.setAllCaps(false); chat.setText(R.string.nav_back); chat.setTextColor(TEXT); chat.setBackground(shape(SURFACE, 12, LINE)); chat.setOnClickListener(v -> finish()); actions.addView(chat, new LinearLayout.LayoutParams(0, -2, 1));
         Button lab = new Button(this); lab.setAllCaps(false); lab.setText(R.string.action_model_lab); lab.setTextColor(TEXT); lab.setBackground(shape(SURFACE, 12, LINE)); lab.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class))); LinearLayout.LayoutParams labLp = new LinearLayout.LayoutParams(0, -2, 1); labLp.setMargins(dp(8), 0, 0, 0); actions.addView(lab, labLp);
         Button control = new Button(this); control.setAllCaps(false); control.setText(getString(R.string.action_owner_control)); control.setTextColor(TEXT); control.setBackground(shape(SURFACE, 12, LINE)); control.setOnClickListener(v -> startActivity(new Intent(this, OwnerControlActivity.class))); LinearLayout.LayoutParams controlLp = new LinearLayout.LayoutParams(0, -2, 1); controlLp.setMargins(dp(8), 0, 0, 0); actions.addView(control, controlLp);
+        if (BuildConfig.ASTRA_EMBEDDED) {
+            control.setEnabled(false);
+            text(root, "Astra offline · Kontrol server tidak tersedia di APK ini.", 13, MUTED);
+        }
         ScrollView scroll = new ScrollView(this); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); LinearLayout body = layout(false); body.setPadding(0, dp(12), 0, dp(20)); scroll.addView(body);
         String[] pages = {"Overview", "Catalog", "Feature flags", "Audit trail"};
         heading(body, pages[page], 30);
@@ -92,9 +96,10 @@ public final class OwnerActivity extends OwnerAccess {
 
     private void overview(LinearLayout body) {
         card(body, "Batas kontrol", "Kebijakan server dikelola terpisah dari draft lokal dan tidak mengaktifkan inferensi publik.", WARN);
-        button(body, "Kelola kebijakan server", true, () -> gatewayDialog = OwnerPolicyDialog.open(this));
-        button(body, getString(R.string.tools_title), false, () -> startActivity(new Intent(this, ToolDiscoveryActivity.class)));
-        card(body, "Gateway", "Katalog dapat dibaca dengan sesi owner. Kredensial provider tidak dimasukkan ke APK.", MINT);
+        if (!BuildConfig.ASTRA_EMBEDDED) button(body, "Kelola kebijakan server", true, () -> gatewayDialog = OwnerPolicyDialog.open(this));
+        if (!BuildConfig.ASTRA_EMBEDDED) button(body, getString(R.string.tools_title), false, () -> startActivity(new Intent(this, ToolDiscoveryActivity.class)));
+        if (BuildConfig.ASTRA_EMBEDDED) card(body, "Astra", "Qwen3 0,6B · Inferensi lokal, tanpa biaya API.", MINT);
+        else card(body, "Gateway", "Katalog dapat dibaca dengan sesi owner. Kredensial provider tidak dimasukkan ke APK.", MINT);
         card(body, "Model Lab", "Perbandingan fixture offline dapat diulang. Hasil sintetis bukan penilaian model produksi.", MINT);
         card(body, "State lokal", "Draft fitur dan audit tersimpan di perangkat. Menghapus data aplikasi menghapus keduanya.", MUTED);
         button(body, "Buka katalog model", false, () -> { page = 1; notice = ""; record("open_catalog"); render(); });
@@ -102,6 +107,10 @@ public final class OwnerActivity extends OwnerAccess {
     }
 
     private void catalog(LinearLayout body) {
+        if (BuildConfig.ASTRA_EMBEDDED) {
+            card(body, "Astra · Qwen3 0,6B Q8_0", "Model dalam APK. Tidak memakai katalog server.", MINT);
+            return;
+        }
         card(body, "Katalog server", "Lihat ID model aktif yang diizinkan gateway. Tindakan ini tidak mengubah konfigurasi.", MINT);
         card(body, "Sumber gateway", BuildConfig.JOB_ORIGIN + "/v1/models", MUTED);
         button(body, "Ambil katalog gateway", true, () -> gatewayDialog = OwnerCatalog.open(this));

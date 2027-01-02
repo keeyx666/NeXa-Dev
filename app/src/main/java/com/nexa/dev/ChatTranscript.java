@@ -165,7 +165,7 @@ final class ChatTranscript extends RecyclerView {
             switch (status) {
                 case "pending": title += " · menerima"; empty = "Menunggu balasan…"; break;
                 case "interrupted": title += " · terputus"; empty = "Tidak ada balasan yang tersimpan."; break;
-                case "error": title += " · gagal"; empty = "Tidak ada balasan dari gateway."; break;
+                case "error": title += " · gagal"; empty = "Tidak ada balasan yang tersimpan."; break;
                 default: break;
             }
             speaker.setText(title);

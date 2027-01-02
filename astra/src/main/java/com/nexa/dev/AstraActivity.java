@@ -18,9 +18,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONException;
 
-/** This APK has no network permission, URL, credential, remote job or provider selector. */
-public final class AstraActivity extends OwnerAccess {
-    private static final ExecutorService WORK = Executors.newSingleThreadExecutor(r -> new Thread(r, "astra-offline"));
+/** Shared, device-gated offline chat. No provider selector, network or silent fallback. */
+public class AstraActivity extends OwnerAccess {
+    static final ExecutorService WORK = Executors.newSingleThreadExecutor(r -> new Thread(r, "astra-offline"));
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final AstraEngine engine = new AstraEngine();
     private final Runnable draftSave = this::saveDraft;
@@ -41,6 +41,19 @@ public final class AstraActivity extends OwnerAccess {
         final TextRate rate = new TextRate();
     }
 
+    String chatTitle() { return "Astra"; }
+
+    final boolean canNavigate() {
+        return ownerVisible() && !busy && page != null && active == null && chooser == null;
+    }
+
+    void navigation(ChatPane panel, LinearLayout row, boolean enabled) {
+        panel.button(row, "+ Chat baru", false, enabled, () -> {
+            if (canNavigate()) { saveDraft(); open(null, true); }
+        });
+        panel.button(row, "Riwayat", false, enabled, () -> { if (canNavigate()) sessions(0); });
+    }
+
     @Override protected void onOwnerVerified() {
         if (db == null) db = new ChatArchive(this);
         open(null, false);
@@ -56,7 +69,7 @@ public final class AstraActivity extends OwnerAccess {
         long current = ++epoch;
         busy = true;
         ChatPane loading = new ChatPane(this);
-        loading.title("Astra", 28);
+        loading.title(chatTitle(), 28);
         loading.text(loading.root, "Qwen3 · Hanya di perangkat", 15, ChatPane.MINT);
         loading.feedback("Membuka ruang privat…");
         loading.install();
@@ -97,7 +110,7 @@ public final class AstraActivity extends OwnerAccess {
             ui.removeCallbacks(refresh);
             busy = false;
             pane = new ChatPane(this);
-            pane.title("Astra · Offline", 24);
+            pane.title(chatTitle() + " · Offline", 24);
             pane.feedback(message);
             pane.button(pane.row(pane.root), "Coba lagi", true, true, () -> open(null, false));
             pane.install();
@@ -115,11 +128,10 @@ public final class AstraActivity extends OwnerAccess {
     private void draw(String notice) {
         ui.removeCallbacks(draftSave);
         pane = new ChatPane(this);
-        pane.title("Astra", 24);
+        pane.title(chatTitle(), 24);
         pane.text(pane.root, "Qwen3 · 0,6B · Offline di perangkat", 13, ChatPane.MINT);
         LinearLayout nav = pane.row(pane.root);
-        pane.button(nav, "+ Chat baru", false, !busy, () -> { saveDraft(); open(null, true); });
-        pane.button(nav, "Riwayat", false, !busy, () -> sessions(0));
+        navigation(pane, nav, !busy);
         if (page.page.older) pane.button(nav, "Lebih lama", false, !busy, () -> move(false));
         if (page.page.newer) pane.button(nav, "Lebih baru", false, !busy, () -> move(true));
         pane.feedback(notice);
@@ -285,14 +297,19 @@ public final class AstraActivity extends OwnerAccess {
         ui.removeCallbacksAndMessages(null);
         pane = null;
         page = null;
-        WORK.execute(engine::close);
+        WORK.execute(this::releaseLocal);
+    }
+
+    private void releaseLocal() {
+        try { engine.close(); }
+        finally { if (db != null) db.close(); }
     }
 
     @Override protected void onDestroy() {
         ++epoch;
         if (active != null) active.stop.set(true);
         ui.removeCallbacksAndMessages(null);
-        WORK.execute(() -> { engine.close(); if (db != null) db.close(); });
+        WORK.execute(this::releaseLocal);
         super.onDestroy();
     }
 }

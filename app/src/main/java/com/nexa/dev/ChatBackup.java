@@ -184,7 +184,7 @@ final class ChatBackup {
                     if (status.equals("pending")) {
                         if (pending) throw new JSONException("Multiple pending replies");
                         pending = true;
-                        if (job.isEmpty()) status = "interrupted";
+                        if (BuildConfig.ASTRA_EMBEDDED || job.isEmpty()) status = "interrupted";
                     }
                     ContentValues values = new ContentValues();
                     values.put("sid", active); values.put("role", role); values.put("status", status);

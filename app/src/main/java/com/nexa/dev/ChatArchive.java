@@ -37,7 +37,7 @@ final class ChatArchive extends VaultDatabase {
 
     ChatArchive(Context context) {
         // Do not use the default corruption handler, which may delete the only archive.
-        super(context, "nexa_chat.db", "sessions", "messages", "selection");
+        super(context, BuildConfig.ASTRA_EMBEDDED ? "astra_chat.db" : "nexa_chat.db", "sessions", "messages", "selection");
     }
 
     @Override public void onConfigure(SQLiteDatabase db) { db.setForeignKeyConstraintsEnabled(true); }
@@ -56,6 +56,8 @@ final class ChatArchive extends VaultDatabase {
     }
 
     boolean initializeFromPreferences(SharedPreferences preferences) throws JSONException {
+        // Never import, clear or send the standard app's chat or its pending jobs.
+        if (BuildConfig.ASTRA_EMBEDDED) return initialize(null);
         String legacy = preferences.getString("snapshot", null);
         boolean interrupted = initialize(legacy);
         // A committed vault is the authoritative archive. Do not leave a plaintext legacy snapshot.

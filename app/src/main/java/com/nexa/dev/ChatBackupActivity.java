@@ -54,7 +54,7 @@ public final class ChatBackupActivity extends Activity {
         if (isFinishing() || isDestroyed()) return;
         boolean enabled = !transferring && !picking;
         pane = new ChatPane(this);
-        pane.title("Arsip NeXa Dev", 24);
+        pane.title(BuildConfig.ASTRA_EMBEDDED ? "Arsip Astra · NeXa Dev" : "Arsip NeXa Dev", 24);
         LinearLayout nav = pane.row(pane.root);
         pane.button(nav, "Studio lokal", false, enabled, () -> startActivity(new Intent(this, StudioActivity.class)));
         pane.button(nav, "Kembali ke chat", false, enabled, this::finish);
@@ -64,7 +64,9 @@ public final class ChatBackupActivity extends Activity {
         scroll.addView(body);
         pane.root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         pane.text(body, "Backup privat · Chat dan Studio terpisah", 18, ChatPane.TEXT);
-        pane.text(body, "Gunakan format terenkripsi. Format lama berisi teks biasa. Kedua format tidak menyertakan token gateway atau secret provider yang disimpan aplikasi.", 15, ChatPane.WARN);
+        pane.text(body, BuildConfig.ASTRA_EMBEDDED
+                ? "Riwayat Astra terpisah dari gateway. Gunakan format terenkripsi. File ekspor di luar aplikasi tidak dilindungi kunci layar Astra."
+                : "Gunakan format terenkripsi. Format lama berisi teks biasa. Kedua format tidak menyertakan token gateway atau secret provider yang disimpan aplikasi.", 15, ChatPane.WARN);
         section(body, false, enabled);
         section(body, true, enabled);
         pane.install();

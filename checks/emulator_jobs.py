@@ -6,7 +6,7 @@ from job_fixture import COLLECTION, EXPIRED, MODEL, OTHER, OWNER, PORT, eventual
 
 APP = 'com.nexa.dev.fixture'
 EDIT = 'android.widget.EditText'
-MODE = 'Simpan job di server agar bisa dilanjutkan'
+MODE = 'Simpan job di server (tanpa streaming langsung)'
 OFFLINE = 'Offline · Hanya di perangkat'
 ONLINE = 'Gateway · Job tersimpan'
 

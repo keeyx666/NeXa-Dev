@@ -15,7 +15,7 @@ import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Owner session only: lists planned tool metadata. Never executes tools. */
+/** Owner session only: lists configured tool metadata. Never executes tools. */
 public final class ToolDiscoveryActivity extends OwnerAccess {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private OwnerControlClient client;
@@ -78,16 +78,20 @@ public final class ToolDiscoveryActivity extends OwnerAccess {
                 try {
                     JSONObject response = current.get("/tools", bearer);
                     JSONArray tools = response.getJSONArray("tools");
-                    if (tools.length() > 128 || !"disabled".equals(response.getJSONObject("stats").getString("execution"))) {
+                    String mode = response.getJSONObject("stats").getString("execution");
+                    boolean enabled = "scoped_read_only".equals(mode) || "scoped".equals(mode);
+                    if (tools.length() > 128 || (!enabled && !"disabled".equals(mode))) {
                         throw new IllegalStateException("invalid catalog");
                     }
                     StringBuilder list = new StringBuilder(getString(R.string.tools_count, tools.length()));
                     for (int i = 0; i < tools.length(); i++) {
                         JSONObject tool = tools.getJSONObject(i);
-                        if (tool.getBoolean("executable")) throw new IllegalStateException("unexpected tool execution");
+                        boolean active = tool.getBoolean("executable");
+                        if (active && !enabled) throw new IllegalStateException("inconsistent catalog");
                         String name = tool.getString("name");
                         if (!name.matches("[a-z][a-z0-9_.-]{0,63}")) throw new IllegalStateException("invalid tool id");
-                        list.append("\n• ").append(name);
+                        list.append("\n• ").append(name).append(" · ")
+                                .append(getString(active ? R.string.tools_active : R.string.tools_inactive));
                     }
                     message = list.toString();
                 } catch (OwnerControlClient.HttpFailure failure) {

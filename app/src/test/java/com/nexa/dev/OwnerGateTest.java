@@ -33,13 +33,47 @@ public final class OwnerGateTest {
     @Test public void backgroundLockRejectsLateCallbacksAndDoesNotRestoreAccess() {
         OwnerGate gate = new OwnerGate();
         long first = gate.begin();
-        gate.lock();
+        gate.background();
         long second = gate.begin();
         assertFalse(gate.resolve(first, true));
         assertFalse(gate.verified());
         assertTrue(gate.resolve(second, true));
-        gate.lock();
+        gate.background();
         assertFalse(gate.verified());
         assertFalse(gate.resolve(second, true));
+    }
+
+    @Test public void systemCredentialActivityPausesWithoutUnlockingOrDiscardingItsResult() {
+        OwnerGate gate = new OwnerGate();
+        long attempt = gate.begin();
+        assertFalse(gate.awaitCredentialResult(attempt + 1));
+        assertTrue(gate.awaitCredentialResult(attempt));
+        gate.background();
+        assertFalse(gate.verified());
+        assertEquals(0, gate.begin());
+        assertEquals(attempt, gate.pendingCredentialAttempt());
+        assertTrue(gate.resolve(gate.pendingCredentialAttempt(), true));
+        assertEquals(0, gate.pendingCredentialAttempt());
+        assertTrue(gate.verified());
+        gate.background();
+        assertFalse(gate.verified());
+        assertFalse(gate.resolve(attempt, true));
+    }
+
+    @Test public void cancelledOrDestroyedCredentialAttemptCannotUnlock() {
+        OwnerGate gate = new OwnerGate();
+        long cancelled = gate.begin();
+        assertTrue(gate.awaitCredentialResult(cancelled));
+        gate.background();
+        assertTrue(gate.resolve(cancelled, false));
+        assertFalse(gate.verified());
+        assertEquals(0, gate.pendingCredentialAttempt());
+        assertFalse(gate.resolve(cancelled, true));
+        gate.lock();
+        long destroyed = gate.begin();
+        assertTrue(gate.awaitCredentialResult(destroyed));
+        gate.lock();
+        assertEquals(0, gate.pendingCredentialAttempt());
+        assertFalse(gate.resolve(destroyed, true));
     }
 }

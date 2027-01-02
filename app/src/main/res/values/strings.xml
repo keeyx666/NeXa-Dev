@@ -71,12 +71,14 @@
     <string name="owner_needs_lock">Aktifkan kunci layar perangkat sebelum membuka kontrol owner.</string>
     <string name="owner_denied">Verifikasi dibatalkan atau tidak tersedia. Akses tetap terkunci.</string>
     <string name="owner_retry">Coba lagi</string>
-    <string name="tools_count">Kemampuan terencana: %1$d</string>
+    <string name="tools_count">Alat: %1$d</string>
+    <string name="tools_active">aktif</string>
+    <string name="tools_inactive">nonaktif</string>
     <string name="tools_denied">Sesi owner ditolak.</string>
 
     <!-- Tool discovery: metadata only, not an executor -->
     <string name="tools_title">Katalog Alat</string>
-    <string name="tools_note">Daftar kemampuan terencana; eksekusi alat belum tersedia.</string>
+    <string name="tools_note">Status konfigurasi gateway. Izin tetap diperiksa saat alat dipanggil.</string>
     <string name="tools_session_hint">Sesi owner</string>
     <string name="tools_load">Muat katalog</string>
     <string name="tools_idle">Masukkan sesi owner untuk melihat katalog.</string>

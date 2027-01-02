@@ -70,12 +70,14 @@
     <string name="owner_needs_lock">Set up a screen lock before opening owner controls.</string>
     <string name="owner_denied">Verification cancelled or unavailable. Access remains locked.</string>
     <string name="owner_retry">Try again</string>
-    <string name="tools_count">Planned capabilities: %1$d</string>
+    <string name="tools_count">Tools: %1$d</string>
+    <string name="tools_active">enabled</string>
+    <string name="tools_inactive">disabled</string>
     <string name="tools_denied">Owner session rejected.</string>
 
     <!-- Tool discovery: metadata only, not an executor -->
     <string name="tools_title">Tool Catalog</string>
-    <string name="tools_note">Planned capabilities; tool execution is not available yet.</string>
+    <string name="tools_note">Gateway configuration. Access is checked for every call.</string>
     <string name="tools_session_hint">Owner session</string>
     <string name="tools_load">Load catalog</string>
     <string name="tools_idle">Enter an owner session to view the catalog.</string>

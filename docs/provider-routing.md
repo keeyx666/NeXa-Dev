@@ -1,13 +1,13 @@
 # NeXa Dev — provider routing and owner-local model policy
 
-Batch 2 introduces a tested, opt-in local provider path alongside Lucif. The local adapter targets an operator-managed Ollama-compatible endpoint and is never reachable by URL, model policy, or credential supplied by an HTTP client.
+Batch 2 introduces a tested, opt-in local provider path alongside Lucif. The local adapter targets an operator-managed OpenAI-compatible llama.cpp endpoint and is never reachable by URL, model policy, or credential supplied by an HTTP client.
 
 ## Owner default model: Lucif via lucif.ai
 
 Decision recorded 31 Dec 2026: the owner default model for NeXa Dev is Lucif, served through the adapter `gateway/lucif.py` (origin `https://lucif.ai`). No new adapter or code path is required; Lucif is registered by ID only.
 
 - Configure `NEXA_APPROVED_MODELS=<id>` with the ID exactly as returned by `GET https://lucif.ai/v1/models`. If the ID differs from the assumed `lucif`, the owner catalog returns nothing for it and requests fail closed with `403 model_not_allowed`.
-- Lucif is remote: it requires the API key and network access. It is not an Ollama-local model, so it does not replace `nexa-local/<model>` and the two namespaces stay separate. Ollama-compatible endpoint is only for the owner-local `nexa-local/<model>` namespace.
+- Lucif is remote: it requires the API key and network access. The owner-local path is a direct llama.cpp OpenAI-compatible server; Ollama is not part of the runtime. Local models use the `local/<model>` namespace and are never public.
 - `nexa_usage_quota: null` means no additional NeXa owner quota. It does not mean unlimited provider capacity, context, cost, or throughput.
 - The gateway adds no content filtering of its own, but the gateway cannot disable or guarantee provider-side filtering. "Uncensored" is a property of the model/provider, not something this codebase can assert.
 
@@ -27,6 +27,6 @@ Decision recorded 31 Dec 2026: the owner default model for NeXa Dev is Lucif, se
 
 ## Local endpoint configuration
 
-`NEXA_LOCAL_PROVIDER_URL` is an operator-only endpoint such as `http://127.0.0.1:11434`. It must not include credentials, paths, queries, or fragments. `NEXA_LOCAL_MODELS` is a comma-separated approved list. Both are optional; when absent, Lucif remains the only active adapter. The local adapter is not enabled merely because a model name says “uncensored”; actual model behavior/capability must be verified by the owner.
+`NEXA_LOCAL_PROVIDER_URL` is an operator-only loopback endpoint such as `http://127.0.0.1:8791`, served by the standalone llama.cpp `llama-server`; it must not include credentials, queries, or fragments. `NEXA_LOCAL_MODELS` is a comma-separated allowlist such as `qwen2.5-coder-14b-instruct`. Both are optional; when absent, Lucif remains the only active adapter. The model is never public.
 
 No provider secret is stored in the repository, APK, logs, or artifacts. The public API remains separately gated and does not inherit owner-local models.

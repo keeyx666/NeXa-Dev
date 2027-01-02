@@ -55,7 +55,7 @@ class ComplexityTests(unittest.TestCase):
 
 class RouterTests(unittest.TestCase):
     def setUp(self):
-        self.catalog = {'cheap-1', 'cheap-2', 'strong-1', 'lucif', 'nexa-local/qwen'}
+        self.catalog = {'cheap-1', 'cheap-2', 'strong-1', 'lucif', 'local/qwen'}
         self.tiers = {
             'cheap': ['cheap-1', 'cheap-2'],
             'standard': ['lucif'],
@@ -83,7 +83,7 @@ class RouterTests(unittest.TestCase):
             router.decide(user('apa saja'))
 
     def test_local_namespace_is_never_auto_selected(self):
-        router = ModelRouter(lambda: {'nexa-local/qwen'}, {})
+        router = ModelRouter(lambda: {'local/qwen'}, {})
         with self.assertRaises(ValueError):
             router.decide(user('tolong perbaiki bug'))
 

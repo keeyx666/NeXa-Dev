@@ -7,7 +7,7 @@ the existing failover/circuit-breaker chain.
 
 Design contract (tests: checks/test_gateway_model_router.py):
 * every decision is bounded and reproducible for identical input;
-* routing never bypasses the approved catalog or the `nexa-local/` namespace;
+* routing never bypasses the approved catalog or the `local/` namespace;
 * unknown complexity falls back to the cheapest safe tier, never to an error;
 * the decision is explainable via a bounded reason string (audit friendly).
 """
@@ -118,7 +118,7 @@ class ModelRouter:
             if candidate in approved:
                 return candidate, 'tier=%s score=%d' % (tier, score)
         # Last resort: any approved remote model, deterministic (sorted) choice.
-        remote = sorted(m for m in approved if not m.startswith('nexa-local/'))
+        remote = sorted(m for m in approved if not m.startswith(('local/', 'astra/')))
         if remote:
             return remote[0], 'fallback score=%d' % score
         raise ValueError('No approved model for routing')

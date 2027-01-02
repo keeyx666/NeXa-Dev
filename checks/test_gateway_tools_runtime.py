@@ -86,3 +86,54 @@ class ToolsRuntimeTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ScopedRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        # Reuse fixture setup without inheriting disabled-tool expectations.
+        ToolsRuntimeTests.setUp(self)
+        self.env.update({'NEXA_CONTROL_MODULES': '1', 'NEXA_TOOL_ALLOWLIST': 'workspace_file_read',
+                         'NEXA_TOOL_WORKSPACE_ROOT': str(self.root)})
+        self.runtime = create_runtime(self.env)
+        self.token = self.runtime.verifier.issue('owner', ['owner'], ttl=600)
+
+    def request(self, path='/v1/owner/tools', method='GET', token=None, body=None, origin=None):
+        import io
+        env = {'PATH_INFO': path, 'REQUEST_METHOD': method,
+               'HTTP_AUTHORIZATION': 'Bearer ' + (self.token if token is None else token)}
+        if origin is not None:
+            env['HTTP_ORIGIN'] = origin
+        if body is not None:
+            raw = json.dumps(body).encode()
+            env.update({'CONTENT_TYPE': 'application/json', 'CONTENT_LENGTH': str(len(raw)),
+                        'wsgi.input': io.BytesIO(raw)})
+        head = []
+        reply = b''.join(self.runtime.application(env, lambda s, h: head.extend((s, dict(h)))))
+        return int(head[0].split()[0]), json.loads(reply) if reply else None
+
+    def test_discovery_reports_only_one_executable_read(self):
+        _, payload = self.request()
+        enabled = [item['name'] for item in payload['tools'] if item['executable']]
+        self.assertEqual(['workspace_file_read'], enabled)
+        self.assertEqual('scoped_read_only', payload['stats']['execution'])
+
+    def test_explicit_call_and_origin_are_scoped(self):
+        (self.root / 'public.txt').write_text('untrusted data', encoding='utf8')
+        request = {'name': 'workspace_file_read', 'arguments': {'path': 'public.txt'},
+                   'scope': 'workspace:dev'}
+        route = '/v1/owner/tools/call'
+        self.assertEqual(403, self.request(route, 'POST', body=request)[0])
+        self.runtime.permissions.grant('owner', 'read', 'workspace:dev', granted_by='owner')
+        self.assertEqual('untrusted data', self.request(route, 'POST', body=request)[1]['content'])
+        self.assertEqual(403, self.request(route, 'POST', body=request, origin='https://evil.test')[0])
+        self.assertEqual(401, self.request(route, 'POST', token='', body=request)[0])
+        self.assertEqual(403, self.request(route, 'POST', body=dict(request, scope='workspace:other'))[0])
+        self.assertEqual(403, self.request(route, 'POST', body=dict(request, name='terminal_sandbox'))[0])
+
+    def test_invalid_config_refuses_to_start(self):
+        for overrides in ({'NEXA_TOOL_ALLOWLIST': 'terminal_sandbox'},
+                          {'NEXA_TOOL_TIMEOUT': '0'},
+                          {'NEXA_CONTROL_MODULES': '0'},
+                          {'NEXA_TOOL_WORKSPACE_ROOT': '/no/such/project'},
+                          {'NEXA_TOOL_ALLOWLIST': 'workspace_file_read,workspace_file_read'}):
+            with self.subTest(overrides=overrides), self.assertRaises((RuntimeError, ValueError)):
+                create_runtime(dict(self.env, **overrides))

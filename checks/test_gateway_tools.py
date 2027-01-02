@@ -40,3 +40,55 @@ class ToolsTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ScopedReadsTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from gateway.jobs import Jobs
+        from gateway.permissions import PermissionCenter
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.root.joinpath('docs').mkdir()
+        self.root.joinpath('docs', 'note.txt').write_text('untrusted repo content', encoding='utf-8')
+        self.perms = PermissionCenter(Jobs(str(self.root / 'jobs.db')))
+        self.registry = UnifiedToolRegistry(TOOLS, allowlist=['workspace_file_read'],
+                                            workspace_root=str(self.root), permissions=self.perms)
+
+    def call(self, path):
+        return self.registry.call('workspace_file_read', {'path': path},
+                                  actor='owner', scope='workspace:dev')
+
+    def test_reads_require_exact_grant_and_revoke_instantly(self):
+        with self.assertRaises(ToolRegistryError):
+            self.call('docs/note.txt')
+        grant = self.perms.grant('owner', 'read', 'workspace:dev', granted_by='owner')
+        result = self.call('docs/note.txt')
+        self.assertEqual('untrusted repo content', result['content'])
+        self.assertTrue(result['untrusted'])
+        self.perms.revoke(grant['grant_id'], revoked_by='owner')
+        with self.assertRaises(ToolRegistryError):
+            self.call('docs/note.txt')
+
+    def test_secret_and_path_escape_fail_closed(self):
+        self.perms.grant('owner', 'read', 'workspace:dev', granted_by='owner')
+        (self.root / 'docs' / 'jump').symlink_to('/etc')
+        (self.root / 'docs' / 'link.txt').symlink_to('note.txt')
+        (self.root / 'docs' / 'secret.txt').write_text('sensitive')
+        (self.root / 'docs' / 'large.txt').write_bytes(b'x' * 65537)
+        for path in ('/etc/passwd', '../etc/passwd', 'docs/../../etc/passwd',
+                     'docs/jump/passwd', 'docs/link.txt', 'docs/secret.txt',
+                     'docs/large.txt', '.git/config', 'docs//note.txt'):
+            with self.subTest(path=path), self.assertRaises(ToolRegistryError):
+                self.call(path)
+        with self.assertRaises(ToolRegistryError):
+            self.registry.call('terminal_sandbox', {}, actor='owner', scope='workspace:dev')
+        with self.assertRaises(ToolRegistryError):
+            self.registry.call('workspace_file_read', {'path': 'docs/note.txt'},
+                               actor='owner', scope='workspace:other')
+
+    def test_allowlist_does_not_activate_unimplemented_tools(self):
+        for names in (['terminal_sandbox'], ['github_file_write'], ['missing'], ['workspace_file_read']):
+            with self.subTest(names=names), self.assertRaises(ToolRegistryError):
+                UnifiedToolRegistry(TOOLS, allowlist=names)

@@ -9,7 +9,7 @@ from uuid import uuid4
 from gateway.jobs import ProviderUnavailable
 from gateway.runtime import create_runtime
 
-MODEL = 'nexa-local/owner-a'
+MODEL = 'local/qwen2.5-coder-14b-instruct'
 
 
 def request(runtime, route, token='', data=None):
@@ -31,10 +31,10 @@ class ProviderRuntimeTests(unittest.TestCase):
         root = self.enterContext(TemporaryDirectory())
         self.env = {'NEXA_OWNER_SUBJECT': 'owner', 'NEXA_SESSION_SECRET': 'fixture-only-' * 4,
                     'NEXA_JOBS_DB': str(Path(root) / 'jobs.db'),
-                    'NEXA_LOCAL_PROVIDER_URL': 'http://127.0.0.1:11434', 'NEXA_LOCAL_MODELS': 'owner-a'}
+                    'NEXA_LOCAL_PROVIDER_URL': 'http://127.0.0.1:8790', 'NEXA_LOCAL_MODELS': 'qwen2.5-coder-14b-instruct'}
         self.remote = self.enterContext(patch('gateway.runtime.Lucif'))
-        self.local = self.enterContext(patch('gateway.runtime.LocalProvider')).return_value
-        self.local.active_models.return_value = {'owner-a'}
+        self.local = self.enterContext(patch('gateway.runtime.LlamaLocalProvider')).return_value
+        self.local.active_models.return_value = {'qwen2.5-coder-14b-instruct'}
 
     def test_local_only_works_without_remote_credentials(self):
         env = {**self.env, 'NEXA_REMOTE_PROVIDER': 'off'}
@@ -48,14 +48,14 @@ class ProviderRuntimeTests(unittest.TestCase):
         code, payload = request(runtime, '/v1/chat/completions', token, {**submission(), 'stream': True})
         self.assertEqual(200, code)
         self.assertTrue(payload.endswith(b'data: [DONE]\n\n'))
-        self.local.stream.assert_called_once_with('owner-a', submission()['messages'])
+        self.local.stream.assert_called_once_with('qwen2.5-coder-14b-instruct', submission()['messages'])
         job = {**submission(), 'id': str(uuid4())}
         self.assertEqual(202, request(runtime, '/v1/chat/jobs', token, job)[0])
         self.local.generate.return_value = 'stored result'
         self.assertTrue(create_runtime(env).run_one())
         code, payload = request(runtime, '/v1/chat/jobs/' + job['id'], token)
         self.assertEqual((200, 'stored result'), (code, json.loads(payload)['result']))
-        self.local.generate.assert_called_once_with('owner-a', submission()['messages'])
+        self.local.generate.assert_called_once_with('qwen2.5-coder-14b-instruct', submission()['messages'])
         self.assertEqual(404, request(runtime, '/v1/public/models', token)[0])
         self.remote.assert_not_called()
 

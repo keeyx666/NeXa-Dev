@@ -20,7 +20,6 @@ abstract class OwnerAccess extends Activity {
     private static final int CONFIRM_CREDENTIAL = 7091;
     private final OwnerGate gate = new OwnerGate();
     private CancellationSignal verification;
-    private long legacyAttempt;
     private boolean foreground, showingOwner;
 
     protected abstract void onOwnerVerified();
@@ -60,7 +59,7 @@ abstract class OwnerAccess extends Activity {
                     resolve(attempt, false, R.string.owner_denied);
                     return;
                 }
-                legacyAttempt = attempt;
+                if (!gate.awaitCredentialResult(attempt)) return;
                 startActivityForResult(confirm, CONFIRM_CREDENTIAL);
             }
         } catch (RuntimeException unavailable) {
@@ -90,15 +89,15 @@ abstract class OwnerAccess extends Activity {
 
     @Override protected final void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == CONFIRM_CREDENTIAL && legacyAttempt != 0) {
-            resolve(legacyAttempt, result == RESULT_OK, R.string.owner_denied);
+        if (request == CONFIRM_CREDENTIAL) {
+            long attempt = gate.pendingCredentialAttempt();
+            if (attempt != 0) resolve(attempt, result == RESULT_OK, R.string.owner_denied);
         }
     }
 
     private void resolve(long attempt, boolean verified, int error) {
         if (isFinishing() || isDestroyed() || !gate.resolve(attempt, verified)) return;
         verification = null;
-        legacyAttempt = 0;
         if (verified) showOwner();
         else locked(error);
     }
@@ -111,14 +110,13 @@ abstract class OwnerAccess extends Activity {
 
     @Override protected final void onPause() {
         foreground = false;
-        // Also invalidate an in-flight prompt: a callback after backgrounding
-        // must never become a verified owner session on the next resume.
-        gate.lock();
+        // Cancel in-app authorization. The legacy system PIN activity itself
+        // triggers onPause, so preserve only its pending (unverified) result.
+        gate.background();
         if (verification != null) {
             verification.cancel();
             verification = null;
         }
-        legacyAttempt = 0;
         if (showingOwner) {
             showingOwner = false;
             onOwnerLocked();

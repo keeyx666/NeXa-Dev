@@ -51,10 +51,16 @@ class StorageSecurityContractTests(unittest.TestCase):
         self.assertNotIn("EditText", access)
         self.assertNotIn("InputType", access)
         self.assertNotIn("SharedPreferences", access)
-        # A pending prompt must be invalidated even when the UI was not shown.
+        # Backgrounding must revoke verified access and cancel in-app prompts.
+        # Only the pending result from the separate system PIN activity survives.
         pause = access.split("void onPause()", 1)[1].split("super.onPause();", 1)[0]
-        self.assertIn("gate.lock()", pause)
+        self.assertIn("gate.background()", pause)
         self.assertIn("verification.cancel()", pause)
+        self.assertIn("gate.awaitCredentialResult(attempt)", access)
+        self.assertIn("request == CONFIRM_CREDENTIAL", access)
+        self.assertIn("gate.pendingCredentialAttempt()", access)
+        self.assertIn("!foreground || showingOwner || !gate.verified()", access)
+        self.assertIn("gate.lock()", access.split("void onDestroy()", 1)[1].split("super.onDestroy();", 1)[0])
         owner = (java / "OwnerActivity.java").read_text()
         self.assertIn("extends OwnerAccess", owner)
         self.assertIn("if (!ownerVisible()) return;", owner)

@@ -5,13 +5,17 @@ def offline = file(providers.gradleProperty('astraDeps').getOrElse('/workspace/.
 def modelDir = file(providers.gradleProperty('astraModels').getOrElse('/workspace/models'))
 def weightName = 'Qwen3-0.6B-Q8_0.gguf'
 def licenseName = 'Qwen3-0.6B-LICENSE.txt'
-def hashes = [
-    'llama-android-6.0.0.aar': '48ecaa34b57bda4f3f8e18c7591561a55fa79705250ba514004a13aa925ae0ec',
-    'jackson-core-2.16.1.jar': 'f5f8ef90609e64fec82eb908e497dc7d81b2eb983fe509b870292a193cde4dfb',
-    'jackson-annotations-2.16.1.jar': 'a4730771e6a495dd3793a42cdb8ce6bddb96c77e15f40c98fd8d9a7ae09e7286',
-    'jackson-databind-2.16.1.jar': 'baf8a8ebee8f45ef68cdd5e2dd3923b3e296c0937b96ec0b4806aa3a31bccd1d',
-    'slf4j-api-1.7.36.jar': 'd3ef575e3e4979678dc01bf1dcce51021493b4d11fb7f1be8ad982877c16a1c0'
-]
+// Standard sha256sum format for independent, offline verification of the pinned artifacts.
+def hashes = [:]
+rootProject.file('gradle/astra-deps.sha256').eachLine('UTF-8') { line ->
+    def parts = line.split('  ', -1)
+    if (parts.length != 2 || !(parts[0] ==~ /[0-9a-f]{64}/) ||
+            !(parts[1] ==~ /[a-zA-Z0-9][a-zA-Z0-9._-]*[.](jar|aar)/) || hashes.containsKey(parts[1])) {
+        throw new GradleException('Invalid Astra dependency checksum manifest')
+    }
+    hashes[parts[1]] = parts[0]
+}
+if (hashes.size() != 5) throw new GradleException('Incomplete Astra dependency checksum manifest')
 def validate = { File f, String expected ->
     def md = java.security.MessageDigest.getInstance('SHA-256')
     f.withInputStream { stream ->
